@@ -3,7 +3,7 @@ import {
   inboxActResult,
   inboxAnswerResult,
   inboxItemSchema,
-  inboxKeySchema,
+  inboxNextKeySchema,
   inboxLogRowSchema,
   inboxOpenResult,
   inboxUseResult,
@@ -27,6 +27,8 @@ import {
   type InboxUseResult,
 } from 'kehikot-module-protocol'
 import { z } from 'zod'
+
+import { nameOf } from '../inbox.ts'
 
 /**
  * The person's Inbox, asked of the host (protocol 2.79.0, `inbox:person`). Every call is the
@@ -92,7 +94,7 @@ const count = z.number().finite().transform((n) => (n > 0 ? Math.floor(n) : 0))
 const readEnvelope = z.object({
   rev: count,
   items: z.array(z.unknown()),
-  next: inboxKeySchema.nullable().catch(null).default(null),
+  next: inboxNextKeySchema.nullable().catch(null).default(null),
   elsewhere: z.array(z.unknown()).catch([]).default([]),
   earlier: count.catch(0).default(0),
   muted: z.array(z.unknown()).catch([]).default([]),
@@ -121,6 +123,9 @@ const named = (one: unknown): string => {
   return typeof module === 'string' && typeof id === 'string' ? ` (${module.slice(0, 64)} ${id.slice(0, 64)})` : ''
 }
 
+/** Each with its by-line as the name alone (`nameOf`). */
+const byName = <T extends { by: string }>(list: T[]): T[] => list.map((one) => ({ ...one, by: nameOf(one.by) }))
+
 /** The error for an answer whose envelope does not read at all: the method, the field and zod's words. */
 const unreadable = (method: string, error: z.ZodError): Error =>
   new Error(`The host answered ${method} in a shape this Inbox does not read (${issueWords(error.issues[0])}).`)
@@ -135,11 +140,11 @@ export function readInbox(data: unknown, skip: Skip = defaultSkip): InboxReadRes
   const { rev, items, next, elsewhere, earlier, muted } = envelope.data
   return {
     rev,
-    items: each(items, inboxItemSchema, 'item', skip) as InboxItem[],
+    items: byName(each(items, inboxItemSchema, 'item', skip) as InboxItem[]),
     next,
     elsewhere: each(elsewhere, projectEnvelope, 'project', skip).map(({ project, items: theirs }) => ({
       project,
-      items: each(theirs, inboxItemSchema, `item of ${project.name.slice(0, 60)}`, skip) as InboxItem[],
+      items: byName(each(theirs, inboxItemSchema, `item of ${project.name.slice(0, 60)}`, skip) as InboxItem[]),
     })),
     earlier,
     muted: each(muted, mutedSchema, 'muted module', skip),
@@ -150,7 +155,7 @@ export function readInbox(data: unknown, skip: Skip = defaultSkip): InboxReadRes
 export function readLog(data: unknown, skip: Skip = defaultSkip): InboxLogResult {
   const envelope = logEnvelope.safeParse(data)
   if (!envelope.success) throw unreadable('inbox.log', envelope.error)
-  return { rows: each(envelope.data.rows, inboxLogRowSchema, 'row', skip) as InboxLogRow[], more: envelope.data.more, total: envelope.data.total }
+  return { rows: byName(each(envelope.data.rows, inboxLogRowSchema, 'row', skip) as InboxLogRow[]), more: envelope.data.more, total: envelope.data.total }
 }
 
 const defaultSkip: Skip = (line) => console.warn(line)

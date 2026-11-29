@@ -1,10 +1,12 @@
 import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, OctagonAlert, X } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 
 import { LIMITS, type InboxAdoptionResult, type InboxItem } from 'kehikot-module-protocol'
 import { Badge, Button, Textarea, cn } from 'kehikot-module-protocol/client/ui'
 
-import { STATE_WORDS, UNDO_WORDS, UNTRACK_WORDS, adoptOffer, initialOf, type AdoptPress } from '../inbox.ts'
+import { useFit } from '../fit.ts'
+import { BESIDE, IN, STATE_WORDS, UNDO_WORDS, UNTRACK_WORDS, adoptOffer, placeWords, type AdoptPress, type Place } from '../inbox.ts'
+import { ModuleIcon } from './module-icon'
 import { NativeSelect, NativeSelectOption } from './ui/native-select'
 
 /**
@@ -70,12 +72,14 @@ export interface RowProps {
   rowKey: string
   mark: React.ReactNode
   by: string
+  /** The key of the module's icon; its letter without one. */
+  icon?: string
   /** The state in words, said in the tooltip and the open body. */
   state: string
   /** The message, on one line here and whole in the body. */
   label: string
   detail?: string
-  place: string
+  place: Place
   /** When, short; and exactly. */
   at: { short: string; exact: string; iso: string }
   urgent?: boolean
@@ -102,12 +106,58 @@ export interface RowProps {
 const ACT_ICON = { dismiss: X, mute: BellOff } as const
 
 /**
+ * Where an item is, on its row: its kehikko and its space's ancestors are whole or not there
+ * (`fit.ts`), and the space is cut only when it is too long by itself. Another project's name is cut
+ * to make room and never goes: at the narrowest it is the one that stays, so the row is not taken for
+ * one of this project's. Whole in the row's tooltip and its body.
+ */
+function PlaceOf({ place: { project, above, leaf, kehikko } }: { place: Place }) {
+  if (!project && !leaf) return null
+  const beside = project && leaf
+  return (
+    <span
+      className={cn(
+        'text-muted-foreground flex min-w-6 shrink-[4] overflow-hidden whitespace-pre',
+        beside ? 'group-data-[drop~=above]/line:max-w-[38%]' : 'group-data-[drop~=above]/line:max-w-[30%]',
+      )}
+      data-place=""
+    >
+      {project ? (
+        <span className="min-w-0 truncate" data-place-project="" data-cuts="">
+          {project}
+        </span>
+      ) : null}
+      {beside ? <span className="hidden shrink-0 @min-[16rem]/container:inline">{BESIDE}</span> : null}
+      {above.length ? (
+        <span className="shrink-0 group-data-[drop~=above]/line:hidden" data-place-above="">
+          {above.map((name) => `${name}${IN}`).join('')}
+        </span>
+      ) : null}
+      {leaf ? (
+        <span className={cn('shrink-0 truncate', beside ? 'hidden max-w-[calc(100%-2.25rem)] @min-[16rem]/container:inline' : 'max-w-full')} data-place-leaf="" data-cuts="">
+          {leaf}
+        </span>
+      ) : null}
+      {kehikko ? (
+        <span className="shrink-0 group-data-[drop~=kehikko]/line:hidden" data-place-kehikko="">
+          {BESIDE}
+          {kehikko}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/**
  * One item, one line: its state's mark, the place, who says it, the message cut to the width that is
  * left, and when. Pressing the line goes there; the chevron (and Right, Left) opens the whole of it
- * below. As the container narrows the place gives way to the message, and the name to its letter.
+ * below. What gives way to the message, and in which order, is `fit.ts`.
  */
-export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, asksLabel, children }: RowProps) {
+export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, urgent, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, asksLabel, children }: RowProps) {
   const body = useId()
+  const where = placeWords(place)
+  const line = useRef<HTMLDivElement>(null)
+  useFit(line, JSON.stringify([where, by, label, urgent, count, asks && !open, go?.label, at.short]))
   const folds = count !== undefined && count > 1
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
@@ -121,28 +171,22 @@ export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent,
       data-highlighted={highlighted ? '' : undefined}
       className={cn('group/row hover:bg-accent/60 rounded-sm', dim && 'opacity-80', highlighted && 'bg-amber-500/10 ring-1 ring-amber-500/50')}
     >
-      <div className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-xs" data-line="" onKeyDown={onKeyDown}>
+      <div ref={line} className="group/line flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-xs" data-line="" onKeyDown={onKeyDown}>
         <div className="relative flex h-full min-w-0 flex-1 items-center">
           <button
             type="button"
             onClick={onPress ?? (() => onToggle(!open))}
-            title={pressTitle ?? [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, place].filter(Boolean).join('\n')}
+            title={pressTitle ?? [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, where].filter(Boolean).join('\n')}
             className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px]"
           >
             {mark}
-            {place ? (
-              <span className="text-muted-foreground max-w-[30%] min-w-6 shrink-[4] truncate" data-place="">
-                {place}
-              </span>
-            ) : null}
+            <PlaceOf place={place} />
             <span className="text-foreground/80 flex shrink-0 items-center gap-1" data-by="">
-              <span aria-hidden className="bg-muted flex size-3.5 items-center justify-center rounded-sm text-[9px] font-medium">
-                {initialOf(by)}
-              </span>
-              <span className="sr-only max-w-24 truncate @min-[26rem]/container:not-sr-only @min-[26rem]/container:max-w-24 @min-[26rem]/container:truncate">{by}</span>
+              <ModuleIcon icon={icon} by={by} />
+              <span className="max-w-24 truncate group-data-[drop~=name]/line:sr-only">{by}</span>
             </span>
             {urgent ? (
-              <span className="hidden shrink-0 @min-[26rem]/container:inline-flex">
+              <span className="inline-flex shrink-0 group-data-[drop~=urgent]/line:hidden" data-urgent="">
                 <Urgent />
               </span>
             ) : null}
@@ -165,12 +209,12 @@ export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent,
           ) : null}
         </div>
         {go ? (
-          <Button type="button" size="sm" onClick={go.run} title={go.title} data-go="" className="hidden h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px] @min-[24rem]/container:inline-flex">
+          <Button type="button" size="sm" onClick={go.run} title={go.title} data-go="" className="inline-flex h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px] group-data-[drop~=press]/line:hidden">
             {go.label}
           </Button>
         ) : null}
         {asks && !open ? (
-          <Button type="button" size="sm" variant="outline" data-answer="" aria-label={`Answer ${label}`} onClick={() => onToggle(true)} className="hidden h-5 shrink-0 px-1.5 text-[11px] @min-[20rem]/container:inline-flex">
+          <Button type="button" size="sm" variant="outline" data-answer="" aria-label={`Answer ${label}`} onClick={() => onToggle(true)} className="inline-flex h-5 shrink-0 px-1.5 text-[11px] group-data-[drop~=press]/line:hidden">
             Answer
           </Button>
         ) : null}
@@ -198,7 +242,7 @@ export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent,
           )}
           {detail ? <p className="text-muted-foreground break-words whitespace-pre-wrap">{detail}</p> : null}
           <p className="text-muted-foreground text-[11px]" data-byline="">
-            {[`${by} · ${state}${urgent ? ', urgent' : ''}`, place, at.exact].filter(Boolean).join(' · ')}
+            {[`${by} · ${state}${urgent ? ', urgent' : ''}`, where, at.exact].filter(Boolean).join(' · ')}
           </p>
           {children}
           {go || onPress || acts.length ? (
