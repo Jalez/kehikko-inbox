@@ -5,9 +5,11 @@ import { useLayoutEffect, type RefObject } from 'react'
  * with its button; where nothing does, as little as gives it `MESSAGE_SHARE` of the line. By the row's
  * own words and width, not by a fixed width: a short message keeps everything in a narrow container.
  * Each stays elsewhere: the place in the tooltip and the body, the name to a screen reader, urgent in
- * the mark's shape and name, the press (Answer, an offer's button) in the body.
+ * the mark's shape and name, the press (Answer, an offer's button) in the body. That a module is not
+ * running gives way twice: `heard` leaves "not running" of its words, `quiet` its mark alone, which
+ * keeps the whole of them as its name; the tooltip and the body say them too.
  */
-export const DROPS = ['kehikko', 'above', 'name', 'urgent', 'press'] as const
+export const DROPS = ['heard', 'kehikko', 'above', 'name', 'quiet', 'urgent', 'press'] as const
 
 export const MESSAGE_SHARE = 0.45
 

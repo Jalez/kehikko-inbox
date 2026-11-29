@@ -1,11 +1,11 @@
-import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, OctagonAlert, X } from 'lucide-react'
+import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, OctagonAlert, Unplug, X } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 
 import { LIMITS, type InboxAdoptionResult, type InboxItem } from 'kehikot-module-protocol'
 import { Badge, Button, Textarea, cn } from 'kehikot-module-protocol/client/ui'
 
 import { useFit } from '../fit.ts'
-import { BESIDE, IN, STATE_WORDS, UNDO_WORDS, UNTRACK_WORDS, adoptOffer, placeWords, type AdoptPress, type Place } from '../inbox.ts'
+import { BESIDE, IN, QUIET_SHORT, STATE_WORDS, UNDO_WORDS, UNTRACK_WORDS, adoptOffer, placeWords, type AdoptPress, type Place } from '../inbox.ts'
 import { ModuleIcon } from './module-icon'
 import { NativeSelect, NativeSelectOption } from './ui/native-select'
 
@@ -21,16 +21,27 @@ export const ATTENTION = 'text-amber-600 dark:text-amber-400'
 const LOOK: Record<InboxItem['state'], string> = {
   attention: ATTENTION,
   done: 'text-emerald-600 dark:text-emerald-400',
-  working: 'text-neutral-500 dark:text-neutral-400 motion-safe:animate-spin motion-safe:[animation-duration:3s]',
+  working: 'text-neutral-500 dark:text-neutral-400',
 }
+const TURNS = 'motion-safe:animate-spin motion-safe:[animation-duration:3s]'
 const MARK = { attention: CircleAlert, done: CircleCheck, working: LoaderCircle } as const
 
-/** An item's state: a shape of its own for each, named in words; the colour only repeats it. */
-export function Mark({ state, said, urgent = false }: { state: InboxItem['state']; said?: string; urgent?: boolean }) {
+/** An item's state: a shape of its own for each, named in words; the colour only repeats it. A quiet one keeps its state and stands still. */
+export function Mark({ state, said, urgent = false, quiet = false }: { state: InboxItem['state']; said?: string; urgent?: boolean; quiet?: boolean }) {
   const Icon = urgent && state === 'attention' ? OctagonAlert : MARK[state]
   return (
     <span role="img" aria-label={`${said ?? STATE_WORDS[state]}${urgent ? ', urgent' : ''}`} data-mark={state} className="inline-flex shrink-0">
-      <Icon className={cn('size-3', LOOK[state])} aria-hidden />
+      <Icon className={cn('size-3', LOOK[state], state === 'working' && !quiet && TURNS)} aria-hidden />
+    </span>
+  )
+}
+
+/** That an item's module is not running: a shape of its own, named by all of its words (`quietWords`), with as many of them beside it as there is room for. */
+export function Quiet({ words, children }: { words: string; children?: React.ReactNode }) {
+  return (
+    <span role="img" aria-label={words} data-quiet="" className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-[11px] whitespace-nowrap">
+      <Unplug className="size-3 shrink-0" aria-hidden />
+      {children}
     </span>
   )
 }
@@ -83,6 +94,10 @@ export interface RowProps {
   /** When, short; and exactly. */
   at: { short: string; exact: string; iso: string }
   urgent?: boolean
+  /** Its module is not running, in words (`quietWords`): on the line where they fit, always in the tooltip, the mark's name and the body. */
+  quiet?: string | null
+  /** When its module last said it, in words (`heardWords`): in the body only. */
+  heard?: string | null
   /** A folded row's member count; pressing it opens and closes the members. */
   count?: number
   /** Whether the body (or a folded row's members) is open. */
@@ -109,16 +124,19 @@ const ACT_ICON = { dismiss: X, mute: BellOff } as const
  * Where an item is, on its row: its kehikko and its space's ancestors are whole or not there
  * (`fit.ts`), and the space is cut only when it is too long by itself. Another project's name is cut
  * to make room and never goes: at the narrowest it is the one that stays, so the row is not taken for
- * one of this project's. Whole in the row's tooltip and its body.
+ * one of this project's. `tight` on a quiet row: it, and not the message, makes the room for the mark.
+ * Whole in the row's tooltip and its body.
  */
-function PlaceOf({ place: { project, above, leaf, kehikko } }: { place: Place }) {
+function PlaceOf({ place: { project, above, leaf, kehikko }, tight = false }: { place: Place; tight?: boolean }) {
   if (!project && !leaf) return null
   const beside = project && leaf
   return (
     <span
       className={cn(
         'text-muted-foreground flex min-w-6 shrink-[4] overflow-hidden whitespace-pre',
-        beside ? 'group-data-[drop~=above]/line:max-w-[38%]' : 'group-data-[drop~=above]/line:max-w-[30%]',
+        beside
+          ? tight ? 'group-data-[drop~=above]/line:max-w-[30%]' : 'group-data-[drop~=above]/line:max-w-[38%]'
+          : tight ? 'group-data-[drop~=above]/line:max-w-[20%]' : 'group-data-[drop~=above]/line:max-w-[30%]',
       )}
       data-place=""
     >
@@ -153,11 +171,11 @@ function PlaceOf({ place: { project, above, leaf, kehikko } }: { place: Place })
  * left, and when. Pressing the line goes there; the chevron (and Right, Left) opens the whole of it
  * below. What gives way to the message, and in which order, is `fit.ts`.
  */
-export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, urgent, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, asksLabel, children }: RowProps) {
+export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, urgent, quiet, heard, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, asksLabel, children }: RowProps) {
   const body = useId()
   const where = placeWords(place)
   const line = useRef<HTMLDivElement>(null)
-  useFit(line, JSON.stringify([where, by, label, urgent, count, asks && !open, go?.label, at.short]))
+  useFit(line, JSON.stringify([where, by, label, urgent, quiet, count, asks && !open, go?.label, at.short]))
   const folds = count !== undefined && count > 1
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
@@ -176,11 +194,11 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
           <button
             type="button"
             onClick={onPress ?? (() => onToggle(!open))}
-            title={pressTitle ?? [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, where].filter(Boolean).join('\n')}
+            title={[...(pressTitle ? [pressTitle] : [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, where]), quiet].filter(Boolean).join('\n')}
             className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px]"
           >
             {mark}
-            <PlaceOf place={place} />
+            <PlaceOf place={place} tight={Boolean(quiet)} />
             <span className="text-foreground/80 flex shrink-0 items-center gap-1" data-by="">
               <ModuleIcon icon={icon} by={by} />
               <span className="max-w-24 truncate group-data-[drop~=name]/line:sr-only">{by}</span>
@@ -189,6 +207,16 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
               <span className="inline-flex shrink-0 group-data-[drop~=urgent]/line:hidden" data-urgent="">
                 <Urgent />
               </span>
+            ) : null}
+            {quiet ? (
+              <Quiet words={quiet}>
+                <span className="group-data-[drop~=heard]/line:hidden" data-quiet-words="">
+                  {quiet}
+                </span>
+                <span className="hidden group-data-[drop~=heard]/line:inline group-data-[drop~=quiet]/line:hidden" data-quiet-short="">
+                  {QUIET_SHORT}
+                </span>
+              </Quiet>
             ) : null}
             <span className="min-w-8 flex-1 truncate" data-label="">
               {label}
@@ -244,6 +272,12 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
           <p className="text-muted-foreground text-[11px]" data-byline="">
             {[`${by} · ${state}${urgent ? ', urgent' : ''}`, where, at.exact].filter(Boolean).join(' · ')}
           </p>
+          {quiet || heard ? (
+            <p className="text-muted-foreground flex items-center gap-1 text-[11px]" data-fresh="">
+              {quiet ? <Unplug className="size-3 shrink-0" aria-hidden /> : null}
+              {quiet || heard}
+            </p>
+          ) : null}
           {children}
           {go || onPress || acts.length ? (
             <div className="flex flex-wrap gap-1" data-acts="">
