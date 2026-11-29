@@ -92,6 +92,8 @@ function show(read: InboxReadResult, answers: Record<string, (params: Record<str
 }
 
 const notice = item({ id: 'gitlab:g/app!4721', module: 'kehikko.trackers', by: 'Tracker', label: '!4721 · changes requested by mona', where: 'Not in any epic · g', adoptable: true })
+/** Open the row of the item labelled so: what it offers is in its body. */
+const expand = async (label: string = notice.label) => fireEvent.click(await screen.findByRole('button', { name: `More of ${label}` }))
 const key = { module: 'kehikko.trackers', id: 'gitlab:g/app!4721' }
 
 describe('the row', () => {
@@ -100,6 +102,7 @@ describe('the row', () => {
       'inbox.adoption': () => adoption({ suggested: { epic: 'auth', parts: [], why: 'w', sure: true } }),
       'inbox.adopt': () => ({ outcome: 'adopted', said: 'Added to Auth', brought: [], why: '' }),
     })
+    await expand()
     const add = await screen.findByRole('button', { name: 'Add to Auth' })
     expect(asked.filter((one) => one.method === 'inbox.adopt')).toEqual([])
     fireEvent.click(add)
@@ -111,6 +114,7 @@ describe('the row', () => {
       'inbox.adoption': () => adoption(),
       'inbox.adopt': () => ({ outcome: 'adopted', said: 'Added to Auth', brought: [], why: '' }),
     })
+    await expand()
     fireEvent.click(await screen.findByRole('button', { name: 'Choose a space…' }))
     fireEvent.click(await screen.findByLabelText('Login'))
     fireEvent.click(screen.getByRole('button', { name: 'Add to Auth' }))
@@ -122,6 +126,7 @@ describe('the row', () => {
       'inbox.adoption': () => adoption({ agent: { module: 'kehikot.claude', name: 'Claude' } }),
       'inbox.adoptWith': () => ({ outcome: 'opened', why: '' }),
     })
+    await expand()
     fireEvent.click(await screen.findByRole('button', { name: 'Adopt with Claude…' }))
     await waitFor(() => expect(asked.find((one) => one.method === 'inbox.adoptWith')?.params).toEqual(key))
   })
@@ -132,6 +137,7 @@ describe('the row', () => {
       'inbox.adoption': () => adoption({ agent, ...(agent ? {} : { taskAgents: [] }) }),
       'inbox.adoptWith': () => ({ outcome: 'opened', why: '' }),
     })
+    await expand()
     /* No agent yet: the fix is offered, and the picker beside it. */
     fireEvent.click(await screen.findByRole('button', { name: 'Add an agent module…' }))
     await waitFor(() => expect(asked.filter((one) => one.method === 'inbox.adoptWith')).toHaveLength(1))
@@ -147,6 +153,7 @@ describe('the row', () => {
       'inbox.adoption': () => adoption({ taskAgents: [], agentsToUpdate: [{ module: 'kehikot.claude', name: 'Claude' }] }),
       'inbox.adoptWith': () => ({ outcome: 'opened', why: '' }),
     })
+    await expand()
     expect(await screen.findByText('Update Claude to let it find the right space.')).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Update Claude…' }))
     await waitFor(() => expect(asked.find((one) => one.method === 'inbox.adoptWith')?.params).toEqual(key))
@@ -159,12 +166,15 @@ describe('the row', () => {
       'inbox.untrack': () => ({ outcome: 'done', changed: 1, why: '' }),
       'inbox.undo': () => ({ outcome: 'done', changed: 1, why: '' }),
     })
+    await expand(adopted.label)
     expect(await screen.findByText('Added to Auth · its Claude Code conversation came along')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: "Don't track this" }))
+    await expand()
+    fireEvent.click(await screen.findByRole('button', { name: "Don't track this" }))
     await waitFor(() => expect(asked.find((one) => one.method === 'inbox.untrack')?.params).toEqual(key))
     const undo = await screen.findByText(/Not tracked:/)
     fireEvent.click(undo.parentElement!.querySelector('[data-undo-untrack]')!)
     await waitFor(() => expect(asked.filter((one) => one.method === 'inbox.undo').map((one) => one.params)).toEqual([key]))
+    await expand(adopted.label)
     fireEvent.click(document.querySelector('[data-undo]')!)
     await waitFor(() => expect(asked.filter((one) => one.method === 'inbox.undo').map((one) => one.params)).toEqual([key, { module: 'kehikko.trackers', id: 'x' }]))
   })
@@ -203,6 +213,10 @@ describe('offers are asked when something changed, never polled (Jalez/kehikko#3
     const view = render(screenOf(null))
     const offers = () => asked.filter((one) => one.method === 'inbox.adoption').length
     const reads = () => asked.filter((one) => one.method === 'inbox.read').length
+    /* Nothing is asked for a row that is closed; opening it asks once. */
+    await screen.findByText(notice.label)
+    expect(offers()).toBe(0)
+    await expand()
     await waitFor(() => expect(offers()).toBe(1))
 
     /* An act reads the record again; the same record asks no offer. */

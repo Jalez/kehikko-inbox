@@ -10,7 +10,7 @@ import { ID } from '../../manifest.ts'
  * without a host.
  */
 export type Host = Pick<ProtocolHost, 'where' | 'projectPath' | 'request' | 'header'> &
-  Partial<Pick<ProtocolHost, 'answers' | 'footer' | 'drawsFooter' | 'ready' | 'visible'>>
+  Partial<Pick<ProtocolHost, 'project' | 'answers' | 'footer' | 'drawsFooter' | 'ready' | 'visible'>>
 
 export function useKehikot(events: HostEvents = {}): ProtocolHost {
   return useHost(ID, events)

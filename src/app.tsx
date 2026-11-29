@@ -6,27 +6,28 @@ import { Cover, coverFor, useServerStanding } from 'kehikot-module-protocol/clie
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 'kehikot-module-protocol/client/ui'
 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ATTENTION, AdoptBar, Dot, Question, Ring, Row, SectionHeading, type Answered, type Said } from '@/components/parts'
+import { ATTENTION, AdoptBar, Mark, Question, Ring, Row, SectionHeading, type Answered, type RowAct, type Said } from '@/components/parts'
 import { footerItems } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
 import {
-  ADOPT_READ_FIRST,
   UNDO_WORDS,
   DEFAULT_FILTER,
   OLD_HOST,
   PROJECT_GROUP,
   SMALL_BELOW,
   STOP_TITLE,
-  ageWords,
   arrange,
+  draftKey,
   earlierWords,
   elsewhereWords,
   emptyWords,
+  exactTime,
   findItem,
   isNothing,
   fold,
   forgetWords,
   keyOf,
+  messageSaid,
   mutedWords,
   nextUp,
   nothingNext,
@@ -37,6 +38,7 @@ import {
   scopeOf,
   seenAllReaches,
   seenAllWords,
+  shortTime,
   stateSaid,
   stopWords,
   tallyOf,
@@ -256,14 +258,19 @@ export function Screen({
     } else goNamed(signal.next)
   }, [signal, reread, goNamed, askOffersAgain])
 
-  /* The highlighted row is scrolled to, and the highlight goes after a moment. */
+  /* The highlight goes after a moment; the row it opened stays open. */
   useEffect(() => {
     if (!highlight) return
-    const row = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((one) => one.dataset.key === highlight)
-    if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
     const timer = setTimeout(() => setHighlight(null), 6000)
     return () => clearTimeout(timer)
   }, [highlight])
+  /* The one row that is open, and what was typed under questions and not sent: kept here, so neither
+     a reread, a new order, another filter nor a small container loses them. */
+  const [openRow, setOpenRow] = useState<string | null>(null)
+  useEffect(() => {
+    if (highlight) setOpenRow(highlight)
+  }, [highlight])
+  const drafts = useRef(new Map<string, string>())
 
   /* The header: the filter, declared again whenever it changes; nothing on a host that cannot answer. */
   const { header } = host
@@ -312,7 +319,7 @@ export function Screen({
               </p>
             ) : null}
             {read && arranged ? (
-              <List read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} onOpen={open} after={after} setSaid={setSaid} />
+              <List read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={host.project ?? null} onOpen={open} after={after} setSaid={setSaid} />
             ) : null}
           </main>
           {!drawsFooter && tally ? (
@@ -370,7 +377,7 @@ function Small({
       </span>
       {top && top.item.go ? (
         <span className="flex min-w-0 flex-1 items-center gap-1.5" data-key={key} data-highlighted={highlight === key ? '' : undefined}>
-          <Dot state={top.item.state} />
+          <Mark state={top.item.state} />
           <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
           <span className="min-w-0 flex-1 truncate" title={top.item.label}>
             {top.item.label}
@@ -395,7 +402,7 @@ function Small({
           className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-1.5 truncate rounded-sm px-1 text-left outline-none focus-visible:ring-[3px]"
           onClick={() => onOpen(top.item, top.project?.id)}
         >
-          <Dot state={top.item.state} />
+          <Mark state={top.item.state} />
           <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
           <span className="min-w-0 flex-1 truncate">{top.item.label}</span>
         </button>
@@ -403,6 +410,9 @@ function Small({
     </div>
   )
 }
+
+/** A row's time, short and exact. */
+const timeOf = (now: number, at: number) => ({ short: shortTime(now, at), exact: exactTime(at), iso: exactTime(at) && new Date(at).toISOString() })
 
 /** Who says it and what, with another project's name first: "Other · Claude · needs you". */
 const bySaid = ({ item, project }: Shown) => [project?.name, item.by, stateSaid(item)].filter(Boolean).join(' · ')
@@ -416,6 +426,10 @@ function List({
   now: clock,
   offersAt,
   highlight,
+  openRow,
+  onRow,
+  drafts,
+  mine,
   onOpen,
   after,
   setSaid,
@@ -429,6 +443,13 @@ function List({
   /** Bumped when the host said something changed or the page was shown again: offers are asked again. */
   offersAt: number
   highlight: string | null
+  /** The one open row, by its key. */
+  openRow: string | null
+  onRow(key: string | null): void
+  /** What was typed and not sent, by `draftKey`. */
+  drafts: Map<string, string>
+  /** The open project's name. */
+  mine: string | null
   onOpen(key: InboxKey, project?: number): void
   after: After
   setSaid(said: string | null): void
@@ -456,26 +477,30 @@ function List({
     return () => clearInterval(timer)
   }, [clock])
   /*
-   * The first few, so an unambiguous suggestion is one press; the rest when their picker opens. Asked
-   * again when the record changes and when the host says something changed (`offersAt`: which agent
-   * can help — the kehikko's primary, a module installed or updated — changes without the item
-   * changing, and the host tells the Inbox then), and on the person's press. Never on the clock or a
+   * What the OPEN row offers, asked as it opens and again when the record changes or the host says
+   * something did (`offersAt`: which agent can help — the kehikko's primary, a module installed or
+   * updated — changes without the item changing), and on the person's press. Never on the clock or a
    * reread of the same record: that was a call to the host every few seconds with the same answer
-   * (Jalez/kehikko#384). The ages above tick on their own and ask nothing.
+   * (Jalez/kehikko#384). The times above tick on their own and ask nothing.
    */
-  const firstAdoptable = read.items
-    .filter((one) => one.adoptable)
-    .slice(0, ADOPT_READ_FIRST)
-    .map((one) => keyOf(one))
-    .join('\u0000')
+  const opened = [...read.items.map((item): Shown => ({ item })), ...read.elsewhere.flatMap(({ project, items }) => items.map((item): Shown => ({ item, project })))].find(
+    (one) => one.item.adoptable && keyOf(one.item, one.project?.id) === openRow,
+  )
   useEffect(() => {
-    const first = read.items.filter((one) => one.adoptable).slice(0, ADOPT_READ_FIRST)
-    for (const item of first) readAdoption(item)
-  }, [read.rev, offersAt, firstAdoptable])
+    if (opened) readAdoption(opened.item, opened.project?.id)
+  }, [read.rev, offersAt, opened ? openRow : null])
+
+  /* The highlighted row is scrolled to, once it is drawn and open. */
+  useEffect(() => {
+    if (!highlight) return
+    const row = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((one) => one.dataset.key === highlight)
+    if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
+  }, [highlight, openRow])
+
   const dismiss = (items: readonly InboxItem[], project?: number) =>
     void after(api.act({ do: 'dismiss', keys: items.map(({ module, id }) => ({ module, id })), ...(project === undefined ? {} : { project }) }), 'done')
-  const mute = (item: InboxItem) =>
-    item.mutable ? { mute: { label: stopWords(item.by), title: STOP_TITLE, run: () => void after(api.use(item.module, false), 'done') } } : {}
+  const mute = (item: InboxItem): RowAct[] =>
+    item.mutable ? [{ icon: 'mute', label: stopWords(item.by), title: STOP_TITLE, words: stopWords(item.by), run: () => void after(api.use(item.module, false), 'done') }] : []
   const answer = (item: InboxItem, said: Said, project?: number): Promise<Answered> =>
     api.answer({ module: item.module, id: item.id }, said, project).then(
       (got): Answered => (got.outcome === 'sent' ? { ok: true } : { ok: false, why: got.why || 'Kehikot did not send it.' }),
@@ -484,27 +509,41 @@ function List({
 
   const row = ({ item, project }: Shown, member = false) => {
     const key = keyOf(item, project?.id)
+    const draft = draftKey(item)
     return (
       <Row
         key={`${member ? 'member:' : ''}${key}`}
         rowKey={key}
-        dot={<Dot state={item.state} />}
+        mark={<Mark state={item.state} said={item.go ? stateSaid(item) : undefined} />}
         by={item.by}
         state={stateSaid(item)}
-        label={item.label}
+        label={messageSaid(item)}
         {...(item.detail ? { detail: item.detail } : {})}
-        place={placeSaid(item, project)}
-        age={ageWords(now, item.entered)}
+        place={placeSaid(item, project, mine)}
+        at={timeOf(now, item.entered)}
         urgent={item.priority === 'urgent'}
         highlighted={highlight === key}
+        open={openRow === key}
+        onToggle={(on) => onRow(on ? key : null)}
         onPress={() => onOpen(item, project?.id)}
+        asks={item.question !== undefined && item.question.answered === null}
         {...(item.go ? { go: { label: goWords(item)!, title: goTitle(item, project), run: () => onOpen(item, project?.id) } } : {})}
-        {...mute(item)}
-        {...(item.state !== 'working'
-          ? { action: { label: `dismiss ${item.label}`, title: 'Dismiss — it returns only if it changes', run: () => dismiss([item], project?.id) } }
-          : {})}
+        acts={[
+          ...mute(item),
+          ...(item.state !== 'working'
+            ? [{ icon: 'dismiss' as const, label: `dismiss ${item.label}`, title: 'Dismiss — it returns only if it changes', words: 'Dismiss', run: () => dismiss([item], project?.id) }]
+            : []),
+        ]}
       >
-        {item.question ? <Question question={item.question} onAnswer={(said) => answer(item, said, project?.id)} /> : null}
+        {item.question ? (
+          <Question
+            key={draft}
+            question={item.question}
+            draft={drafts.get(draft) ?? ''}
+            onDraft={(text) => (text ? drafts.set(draft, text) : drafts.delete(draft))}
+            onAnswer={(said) => answer(item, said, project?.id)}
+          />
+        ) : null}
         {item.adoptable || item.after?.said ? (
           <AdoptBar
             item={item}
@@ -537,39 +576,46 @@ function List({
     fold(list).flatMap((group) => {
       const { item: head, project } = group.head
       if (group.members.length === 1) return [row(group.head)]
-      const open = unfolded.has(group.key)
+      /* A fold never hides the row that is open: another of its module arriving must not close it, and Next may go inside. */
+      const holdsOpen = group.members.some((one) => keyOf(one.item, one.project?.id) === openRow)
+      const open = unfolded.has(group.key) || holdsOpen
       const out = [
         <Row
           key={group.key}
           rowKey={group.key}
-          dot={<Dot state={head.state} />}
+          mark={<Mark state={head.state} />}
           by={head.by}
           state={stateSaid({ state: head.state })}
-          label={head.label}
-          place={placeSaid(head, project)}
-          age={ageWords(now, head.entered)}
+          label={messageSaid(head)}
+          place={placeSaid(head, project, mine)}
+          at={timeOf(now, head.entered)}
           urgent={group.members.some((one) => one.item.priority === 'urgent')}
           count={group.members.length}
-          expanded={open}
+          open={open}
           pressTitle={open ? 'Fold these' : `Show all ${group.members.length}`}
-          onPress={() =>
+          onToggle={(on) => {
+            if (!on && holdsOpen) onRow(null)
             setUnfolded((was) => {
               const next = new Set(was)
-              if (next.has(group.key)) next.delete(group.key)
-              else next.add(group.key)
+              if (on) next.add(group.key)
+              else next.delete(group.key)
               return next
             })
-          }
-          {...mute(head)}
-          {...(head.state !== 'working'
-            ? {
-                action: {
-                  label: `dismiss ${group.members.length} from ${head.by}${project ? ` in ${project.name}` : ''}`,
-                  title: project ? `Dismiss all of these in ${project.name}` : 'Dismiss all of these',
-                  run: () => dismiss(group.members.map((one) => one.item), project?.id),
-                },
-              }
-            : {})}
+          }}
+          acts={[
+            ...mute(head),
+            ...(head.state !== 'working'
+              ? [
+                  {
+                    icon: 'dismiss' as const,
+                    label: `dismiss ${group.members.length} from ${head.by}${project ? ` in ${project.name}` : ''}`,
+                    title: project ? `Dismiss all of these in ${project.name}` : 'Dismiss all of these',
+                    words: 'Dismiss all',
+                    run: () => dismiss(group.members.map((one) => one.item), project?.id),
+                  },
+                ]
+              : []),
+          ]}
         />,
       ]
       if (open) {
@@ -682,7 +728,7 @@ function List({
       ) : null}
 
       {filter.show === 'all' ? (
-        <Earlier read={read} seen={arranged.seen.map((one) => one.item)} where={filter.where} api={api} now={now} after={after} setSaid={setSaid} onDismiss={(item) => dismiss([item])} />
+        <Earlier read={read} seen={arranged.seen.map((one) => one.item)} where={filter.where} api={api} now={now} mine={mine} openRow={openRow} onRow={onRow} after={after} setSaid={setSaid} onDismiss={(item) => dismiss([item])} />
       ) : null}
 
       {muted.length ? (
@@ -726,6 +772,9 @@ function Earlier({
   where,
   api,
   now,
+  mine,
+  openRow,
+  onRow,
   after,
   setSaid,
   onDismiss,
@@ -735,6 +784,9 @@ function Earlier({
   where: Filter['where']
   api: InboxApi
   now: number
+  mine: string | null
+  openRow: string | null
+  onRow(key: string | null): void
   after: After
   setSaid(said: string | null): void
   onDismiss(item: InboxItem): void
@@ -796,14 +848,17 @@ function Earlier({
                 <Row
                   key={`seen:${keyOf(item)}`}
                   rowKey={`seen:${keyOf(item)}`}
-                  dot={<Ring label="finished, seen" />}
+                  mark={<Ring label="finished, seen" />}
                   by={item.by}
                   state="finished, seen"
-                  label={item.label}
-                  place={item.where}
-                  age={ageWords(now, item.entered)}
+                  label={messageSaid(item)}
+                  {...(item.detail ? { detail: item.detail } : {})}
+                  place={placeSaid(item, undefined, mine)}
+                  at={timeOf(now, item.entered)}
                   dim
-                  action={{ label: `dismiss ${item.label}`, title: 'Dismiss — it returns only if it changes', run: () => onDismiss(item) }}
+                  open={openRow === `seen:${keyOf(item)}`}
+                  onToggle={(on) => onRow(on ? `seen:${keyOf(item)}` : null)}
+                  acts={[{ icon: 'dismiss', label: `dismiss ${item.label}`, title: 'Dismiss — it returns only if it changes', words: 'Dismiss', run: () => onDismiss(item) }]}
                 />
               ))}
               {log === null ? (
@@ -815,19 +870,25 @@ function Earlier({
                   <Row
                     key={one.key}
                     rowKey={`log:${one.key}`}
-                    dot={<Ring label={one.what} />}
+                    mark={<Ring label={one.what} />}
                     by={one.by}
                     state={one.what}
                     label={one.label}
-                    place={one.where}
-                    age={ageWords(now, one.at)}
+                    place={placeSaid(one, undefined, mine)}
+                    at={timeOf(now, one.at)}
                     urgent={one.priority === 'urgent'}
                     dim
-                    action={{
-                      label: `forget ${one.label}`,
-                      title: 'Forget — remove it from the log',
-                      run: () => void after(api.act({ do: 'forget', keys: [{ module: one.module, id: one.id }], scope }), 'done'),
-                    }}
+                    open={openRow === `log:${one.key}`}
+                    onToggle={(on) => onRow(on ? `log:${one.key}` : null)}
+                    acts={[
+                      {
+                        icon: 'dismiss',
+                        label: `forget ${one.label}`,
+                        title: 'Forget — remove it from the log',
+                        words: 'Forget',
+                        run: () => void after(api.act({ do: 'forget', keys: [{ module: one.module, id: one.id }], scope }), 'done'),
+                      },
+                    ]}
                   />
                 ))
               )}

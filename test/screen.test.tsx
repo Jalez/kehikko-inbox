@@ -61,27 +61,34 @@ function show(read: InboxReadResult, extra: Record<string, (params: Record<strin
   return { ...fake, rendered, rerender: (signal: Signal | null) => rendered.rerender(view(signal)) }
 }
 
+/** Open the row of the item labelled so. */
+const expand = async (label: string) => fireEvent.click(await screen.findByRole('button', { name: `More of ${label}` }))
+
 const acts = (asked: { method: string; params: Record<string, unknown> }[]) => asked.filter((one) => one.method !== 'inbox.read' && one.method !== 'inbox.log')
 
 describe('the list', () => {
   test('reads on the greeting, says WHO before what, and says it is drawn', async () => {
     const { ready, asked } = show(readOf({ items: [item({ id: 'q', by: 'Claude', label: 'Which branch?', priority: 'urgent' }), item({ id: 'w', by: 'Queue', state: 'working', label: 'bun test' })] }))
     const needs = await screen.findByRole('region', { name: 'needs you' })
-    expect(within(needs).getByText('Claude')).toBeTruthy()
-    expect(needs.textContent).toContain('needs you')
+    expect(needs.querySelector('[data-by]')?.textContent).toContain('Claude')
+    expect(within(needs).getByRole('img', { name: 'needs you' })).toBeTruthy()
     expect(needs.textContent).toContain('urgent')
     expect(needs.textContent).toContain('Which branch?')
     expect(needs.textContent).toContain('part 1 · Wide · Auth')
-    expect(needs.textContent).toContain('1 min ago')
-    expect(screen.getByRole('region', { name: 'working' }).querySelector('[data-byline]')?.textContent).toBe('Queue · working')
+    expect(needs.querySelector('time')?.textContent).toBe('1 min')
+    expect(within(screen.getByRole('region', { name: 'working' })).getByRole('img', { name: 'working' })).toBeTruthy()
+    await expand('bun test')
+    expect(document.querySelector('[data-byline]')?.textContent).toContain('Queue · working')
     expect(asked[0]?.method).toBe('inbox.read')
     await waitFor(() => expect(ready).toHaveBeenCalled())
   })
 
-  test('a state is said in words beside its dot, never by colour alone', async () => {
-    show(readOf({ items: [item({ id: 'a' })] }))
-    const dot = await screen.findByRole('img', { name: 'needs you' })
-    expect(dot.getAttribute('data-dot')).toBe('attention')
+  test('a state is a shape of its own, named in words, never colour alone', async () => {
+    show(readOf({ items: [item({ id: 'a' }), item({ id: 'w', state: 'working' }), item({ id: 'd', state: 'done' })] }))
+    await screen.findByRole('img', { name: 'needs you' })
+    const marks = [...document.querySelectorAll('[data-mark]')]
+    expect(marks.map((one) => one.getAttribute('aria-label'))).toEqual(['needs you', 'working', 'finished'])
+    expect(new Set(marks.map((one) => one.innerHTML.replace(/class="[^"]*"/g, ''))).size).toBe(3)
   })
 
   test('a module’s strings are text, never markup', async () => {
@@ -154,6 +161,8 @@ describe('acts are the person’s presses, with the right params', () => {
         ],
       }),
     )
+    expect(screen.queryByText(/Merge it\?/)).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Answer item q' }))
     expect((await screen.findByText(/Merge it\?/)).textContent).toBe('Merge it?\nIt is green.')
     fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', choice: 'Yes' } }]))
@@ -161,6 +170,8 @@ describe('acts are the person’s presses, with the right params', () => {
     fireEvent.change(reply, { target: { value: 'Rebase first' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Send' })[0]!)
     await waitFor(() => expect(acts(asked)[1]).toEqual({ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', answer: 'Rebase first' } }))
+    expect(screen.queryByRole('button', { name: 'Answer item done-q' })).toBeNull()
+    await expand('item done-q')
     expect(screen.getByText('Answered: Yes')).toBeTruthy()
   })
 
@@ -172,6 +183,7 @@ describe('acts are the person’s presses, with the right params', () => {
 
   test('an unsent answer says why', async () => {
     show(readOf({ items: [item({ id: 'q', question: { text: 'Go?', choices: ['Go'], answered: null } })] }), { 'inbox.answer': () => ({ outcome: 'declined', why: 'The session is gone.' }) })
+    await expand('item q')
     fireEvent.click(await screen.findByRole('button', { name: 'Go' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Not sent: The session is gone.')
   })
@@ -212,6 +224,7 @@ describe('acts are the person’s presses, with the right params', () => {
     const q = item({ id: 'q', label: 'ask', question: { text: 'Go?', choices: ['Yes'], answered: null } })
     const many = ['m1', 'm2', 'm3'].map((id) => item({ id, module: 'kehikot.many', by: 'Many' }))
     const { asked } = show(readOf({ items: [item({ id: 'mine', module: 'kehikot.many', by: 'Many' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [q, ...many] }] }))
+    await expand('ask')
     fireEvent.click(await screen.findByRole('button', { name: 'Yes' }))
     fireEvent.click(screen.getByRole('button', { name: 'dismiss ask' }))
     fireEvent.click(screen.getByRole('button', { name: 'dismiss 3 from Many in Other' }))
@@ -448,7 +461,7 @@ describe('an offer to take the person somewhere (go)', () => {
     const go = await screen.findByRole('button', { name: 'Take me there' })
     expect(go.getAttribute('data-go')).toBe('')
     expect(screen.getByRole('button', { name: 'dismiss The failing test is in the auth epic, part 3' })).toBeTruthy()
-    expect(document.querySelector('[data-byline]')?.textContent).toBe('Codex · offers to show you')
+    expect(screen.getByRole('img', { name: 'offers to show you' })).toBeTruthy()
     fireEvent.click(go)
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.codex', id: 'offer:1' } }]))
   })
@@ -487,5 +500,115 @@ describe('an offer to take the person somewhere (go)', () => {
     expect(line.textContent).toContain('Codex · offers to show you')
     fireEvent.click(within(line).getByRole('button', { name: 'Take me there' }))
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.codex', id: 'offer:1' } }]))
+  })
+})
+
+describe('one row an item', () => {
+  const asking = (over = {}) => item({ id: 'q', label: 'ask', question: { text: 'Merge it?', choices: ['Yes', 'No'], answered: null }, ...over })
+  const bodies = () => [...document.querySelectorAll('[data-body]')]
+  const lineOf = (label: string) => screen.getAllByText(label).find((one) => one.hasAttribute('data-label'))!.closest('button')!
+
+  test('closed by default in every section, Earlier too: a mark, the place, who, the message and the time, and nothing else', async () => {
+    show(
+      readOf({ items: [asking(), item({ id: 'w', state: 'working' }), item({ id: 'd', state: 'done' }), item({ id: 's', state: 'done', seen: true, label: 'seen thing' })], earlier: 1 }),
+      { 'inbox.log': () => ({ rows: [{ key: 'k1', module: 'kehikot.claude', id: 'old', by: 'Claude', label: 'old thing', what: 'finished', where: 'Wide', at: 60_000 }], more: false, total: 1 }) },
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /Earlier in this project/ }))
+    await screen.findByText('old thing')
+    expect(bodies()).toEqual([])
+    const rows = [...document.querySelectorAll('li[data-key]')]
+    expect(rows).toHaveLength(5)
+    for (const row of rows) {
+      expect(row.children).toHaveLength(1)
+      for (const part of ['[data-place]', '[data-by]', '[data-label]', 'time', '[data-expand]']) expect(row.querySelector(part)).not.toBeNull()
+      expect(row.querySelector('time')!.getAttribute('title')).toMatch(/^\w{3} \d+ \w{3} \d{4}, \d\d:\d\d$/)
+    }
+  })
+
+  test('pressing the row goes there; the chevron opens it, and one is open at a time', async () => {
+    const { asked } = show(readOf({ items: [item({ id: 'a', label: 'first', detail: 'all of it' }), item({ id: 'b', label: 'second' })] }))
+    await expand('first')
+    expect(bodies()).toHaveLength(1)
+    expect(bodies()[0]!.textContent).toContain('all of it')
+    const chevron = screen.getByRole('button', { name: 'Less of first' })
+    expect(chevron.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById(chevron.getAttribute('aria-controls')!)).toBe(bodies()[0] as HTMLElement)
+    await expand('second')
+    expect(bodies()).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'More of first' }).getAttribute('aria-expanded')).toBe('false')
+    expect(acts(asked)).toEqual([])
+    fireEvent.click(lineOf('first'))
+    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
+  })
+
+  test('Right opens and Left closes, and neither goes anywhere', async () => {
+    const { asked } = show(readOf({ items: [item({ id: 'a', label: 'first' })] }))
+    await screen.findByText('first')
+    fireEvent.keyDown(lineOf('first'), { key: 'ArrowRight' })
+    expect(bodies()).toHaveLength(1)
+    fireEvent.keyDown(lineOf('first'), { key: 'ArrowLeft' })
+    expect(bodies()).toHaveLength(0)
+    expect(acts(asked)).toEqual([])
+  })
+
+  test('the body has every act in words: go there, stop showing, dismiss', async () => {
+    const { asked } = show(readOf({ items: [item({ id: 'a', label: 'first', mutable: true })] }))
+    await expand('first')
+    const body = within(bodies()[0] as HTMLElement)
+    expect(body.getByRole('button', { name: 'Go there' })).toBeTruthy()
+    expect(body.getByRole('button', { name: 'Stop showing Claude here' })).toBeTruthy()
+    fireEvent.click(body.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(acts(asked)[0]?.params).toEqual({ do: 'dismiss', keys: [{ module: 'kehikot.claude', id: 'a' }] }))
+  })
+
+  test('Next opens the row it goes to, and unfolds the one it is in; folding that closes it', async () => {
+    const many = ['m1', 'm2', 'm3'].map((id) => item({ id, label: id }))
+    const shown = show(readOf({ items: many }))
+    await screen.findByRole('button', { name: 'Show all 3 from Claude' })
+    act(() => shown.rerender({ kind: 'next', next: { module: 'kehikot.claude', id: 'm2' }, n: 1 }))
+    await screen.findByRole('button', { name: 'Less of m2' })
+    expect(document.querySelector('[data-highlighted] [data-body]')?.textContent).toContain('m2')
+    fireEvent.click(screen.getByRole('button', { name: 'Fold 3 from Claude' }))
+    expect(document.querySelector('[data-body]')).toBeNull()
+    expect(screen.queryByText('m2')).toBeNull()
+  })
+
+  test('a draft reply survives closing, another row, a reread in a new order and a small container', async () => {
+    let read = readOf({ items: [asking(), item({ id: 'b', label: 'second' })] })
+    const fake = fakeHost({ 'inbox.read': () => read, 'inbox.answer': () => ({ outcome: 'sent', why: '' }) })
+    const at = (signal: Signal | null, height = 600) => <Screen host={fake.host} api={fake.api} filter={DEFAULT_FILTER} signal={signal} box={{ height }} now={() => 120_000} />
+    const view = render(at(null))
+    await expand('ask')
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'half a tho' } })
+    await expand('second')
+    expect(screen.queryByLabelText('Your answer')).toBeNull()
+    read = readOf({ rev: 2, items: [item({ id: 'first-now', label: 'urgent', priority: 'urgent' }), asking({ entered: 9_000 }), item({ id: 'b', label: 'second' })] })
+    view.rerender(at({ kind: 'changed', next: null, n: 1 }))
+    await screen.findAllByText('urgent', { selector: '[data-label]' })
+    view.rerender(at({ kind: 'changed', next: null, n: 1 }, 50))
+    await waitFor(() => expect(document.querySelector('[data-small-line]')).not.toBeNull())
+    view.rerender(at({ kind: 'changed', next: null, n: 1 }))
+    /* Three of one module now: folded, and the row that is open keeps it unfolded. */
+    await screen.findByRole('button', { name: 'Less of second' })
+    await expand('ask')
+    expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).value).toBe('half a tho')
+    /* Sent, it is gone; and the same item asking something else starts empty. */
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).value).toBe(''))
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'for the first' } })
+    read = readOf({ rev: 3, items: [asking({ question: { text: 'Rebase it?', choices: [], answered: null } })] })
+    view.rerender(at({ kind: 'changed', next: null, n: 2 }))
+    await screen.findByText('Rebase it?')
+    expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).value).toBe('')
+  })
+
+  test('the open project is not named on its own rows, another’s once', async () => {
+    show(
+      readOf({ items: [item({ id: 'p', label: 'mine', project: true, where: 'Kehikot' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'z', label: 'theirs', where: 'Other' })] }] }),
+      {},
+      { host: { project: 'Kehikot' } },
+    )
+    await screen.findByText('mine')
+    expect([...document.querySelectorAll('[data-line]')].map((one) => one.querySelector('[data-place]')?.textContent ?? null)).toEqual([null, 'Other'])
   })
 })

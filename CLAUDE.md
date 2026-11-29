@@ -8,7 +8,8 @@
   window after a `next` signal), never from an effect or a timer. Show a `declined` outcome's `why`.
 - A module's strings are text. Never render a label, place, question or reason as markup or a link,
   and never open a URL from one.
-- Never colour alone: a dot stands beside its state in words. Attention is amber
+- Never colour alone: each state has a mark of its own shape, named in words (`Mark`).
+- An item is ONE row; everything else is in its body. The message and the time never give way. Attention is amber
   (`text-amber-600 dark:text-amber-400`), the host bar's colour.
 - When the header or footer changes, regenerate `kehikot.rows.json` (the test in
   `test/module.test.ts` holds it to the code) and run `bun run check:rows`.

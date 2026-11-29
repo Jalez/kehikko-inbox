@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import {
-  arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, ageWords, nextUp, nothingNext, scopeOf,
+  arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, shortTime, exactTime, messageSaid, initialOf, draftKey, nextUp, nothingNext, scopeOf,
   seenAllReaches, seenAllWords, earlierWords, forgetWords, emptyWords, elsewhereWords, FOLD_FROM, type Shown,
 } from '../src/inbox.ts'
 import { item, readOf } from './fixtures.ts'
@@ -161,12 +161,32 @@ describe('words', () => {
     expect(placeSaid({ where: 'Other' }, { name: 'Other' })).toBe('Other')
   })
 
-  test('ages', () => {
-    expect(ageWords(10_000, 9_000)).toBe('just now')
-    expect(ageWords(3 * 60_000, 0)).toBe('3 min ago')
-    expect(ageWords(2 * 3_600_000, 0)).toBe('2 h ago')
-    expect(ageWords(30 * 3_600_000, 0)).toBe('yesterday')
-    expect(ageWords(5 * 86_400_000, 0)).toBe('5 d ago')
+  test('the open project is never named on its own rows; another’s is named once', () => {
+    expect(placeSaid({ where: 'Kehikot' }, undefined, 'Kehikot')).toBe('')
+    expect(placeSaid({ where: 'Kehikot board' }, undefined, 'Kehikot')).toBe('Kehikot board')
+    expect(placeSaid({ where: 'Kehikot' }, { name: 'Other' }, 'Kehikot')).toBe('Other · Kehikot')
+  })
+
+  test('a short time, and the exact one', () => {
+    const now = new Date(2026, 10, 25, 15, 0).getTime()
+    const at = (...parts: [number, number, number, number, number]) => shortTime(now, new Date(...parts).getTime())
+    expect(shortTime(now, now - 20_000)).toBe('now')
+    expect(shortTime(now, now - 3 * 60_000)).toBe('3 min')
+    expect(at(2026, 10, 25, 9, 5)).toBe('09:05')
+    expect(at(2026, 10, 24, 23, 0)).toBe('Tue')
+    expect(at(2026, 10, 19, 0, 0)).toBe('Thu')
+    expect(at(2026, 10, 18, 23, 59)).toBe('18 Nov')
+    expect(at(2025, 10, 18, 12, 0)).toBe('18 Nov 2025')
+    expect(exactTime(new Date(2026, 10, 24, 9, 5).getTime())).toBe('Tue 24 Nov 2026, 09:05')
+    expect([shortTime(9e15 + 4e6, 9e15), exactTime(9e15)]).toEqual(['', ''])
+  })
+
+  test('the message, the letter and whose a draft is', () => {
+    expect(messageSaid({ says: 'Research complete', label: 'Auth' })).toBe('Research complete: Auth')
+    expect(messageSaid({ label: 'Auth' })).toBe('Auth')
+    expect([initialOf('codex says'), initialOf(' ')]).toEqual(['C', '?'])
+    const q = (text: string) => draftKey({ module: 'm', id: 'a', question: { text, choices: [], answered: null } })
+    expect(q('One?')).not.toBe(q('Two?'))
   })
 })
 
