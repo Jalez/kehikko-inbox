@@ -158,13 +158,13 @@ describe('on its row', () => {
   }
   const part = (row: Element, name: string) => row.querySelector(`[data-place-${name}]`)
 
-  test('the icon, and the place: ancestors and kehikko leave at a narrow width, the space does not', async () => {
+  test('the icon, and the place: ancestors and kehikko can be left out, the space cannot', async () => {
     const row = await draw(readOf({ items: [at({ space: space('Auth', 'Errors'), kehikko: 'Wide' }, { icon: 'lucide:list-todo', by: 'Queue says' })] }))
     expect(row.querySelector('[data-module-icon]')?.getAttribute('data-module-icon')).toBe('lucide:list-todo')
     expect(row.querySelector('[data-by]')?.textContent).toBe('Queue')
     expect(row.querySelector('[data-place]')?.textContent).toBe('Auth › Errors · Wide')
-    for (const gone of ['above', 'kehikko']) expect(part(row, gone)!.className.split(' ')).toContain('hidden')
-    expect(part(row, 'leaf')!.className.split(' ')).not.toContain('hidden')
+    for (const gone of ['above', 'kehikko']) expect(part(row, gone)!.className.split(' ')).toContain(`group-data-[drop~=${gone}]/line:hidden`)
+    expect(part(row, 'leaf')!.className).not.toContain('hidden')
     expect(part(row, 'leaf')!.className.split(' ')).toContain('shrink-0')
     expect(row.querySelector('button')!.title).toContain('Auth › Errors · Wide')
     expect(document.body.innerHTML).not.toContain('id-0')

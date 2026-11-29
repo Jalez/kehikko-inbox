@@ -45,9 +45,10 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
   project.
 - Every item is ONE row: a mark whose shape is its state (named in words), the place (another project's
   name first, once; never the open project's), the icon (a letter without one) and the name of who says it, the message cut to
-  the width left, and a short time (the exact one on hover). As the container narrows the name goes
-  first, the icon stays, and the place gives way to the message: the kehikko and the space's ancestors go
-  before the space itself, and another project's name stays. The place is the host's `place` (names, never
+  the width left, and a short time (the exact one on hover). For its message a row leaves
+  out the kehikko, the space's ancestors, the name, the word urgent and then its button, in that order
+  (`src/fit.ts`, measured): as little as draws it whole, else as little as gives it 45% of the line. The space, another
+  project's name, the icon and the time stay. The place is the host's `place` (names, never
   ids; `where` from a host before protocol 2.112.0), its kehikko said only when it is not this one. Pressing the row goes there; the
   chevron, or Right and Left, opens and closes its body: the whole text, the question, every act in
   words. One body is open at a time; Next opens the row it goes to. A draft reply is kept by its

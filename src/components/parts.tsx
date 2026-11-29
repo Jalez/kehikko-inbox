@@ -1,9 +1,10 @@
 import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, OctagonAlert, X } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 
 import { LIMITS, type InboxAdoptionResult, type InboxItem } from 'kehikot-module-protocol'
 import { Badge, Button, Textarea, cn } from 'kehikot-module-protocol/client/ui'
 
+import { useFit } from '../fit.ts'
 import { BESIDE, IN, STATE_WORDS, UNDO_WORDS, UNTRACK_WORDS, adoptOffer, placeWords, type AdoptPress, type Place } from '../inbox.ts'
 import { ModuleIcon } from './module-icon'
 import { NativeSelect, NativeSelectOption } from './ui/native-select'
@@ -104,38 +105,41 @@ export interface RowProps {
 
 const ACT_ICON = { dismiss: X, mute: BellOff } as const
 
-/* Cut with an ellipsis, as `truncate` does, with the spaces around a separator kept. */
-const CUT = 'overflow-hidden text-ellipsis whitespace-pre'
-
 /**
- * Where an item is, on its row. As the row narrows its kehikko and its space's ancestors go first, the
- * ancestors before the space, which is cut only when it is too long by itself. Another project's name
- * is cut to make room and never goes: at the narrowest it is the one that stays, so the row is not
- * taken for one of this project's. Whole in the row's tooltip and its body.
+ * Where an item is, on its row: its kehikko and its space's ancestors are whole or not there
+ * (`fit.ts`), and the space is cut only when it is too long by itself. Another project's name is cut
+ * to make room and never goes: at the narrowest it is the one that stays, so the row is not taken for
+ * one of this project's. Whole in the row's tooltip and its body.
  */
 function PlaceOf({ place: { project, above, leaf, kehikko } }: { place: Place }) {
   if (!project && !leaf) return null
   const beside = project && leaf
   return (
-    <span className={cn('text-muted-foreground flex min-w-6 shrink-[4] overflow-hidden whitespace-pre', beside ? 'max-w-[38%]' : 'max-w-[30%]')} data-place="">
+    <span
+      className={cn(
+        'text-muted-foreground flex min-w-6 shrink-[4] overflow-hidden whitespace-pre',
+        beside ? 'group-data-[drop~=above]/line:max-w-[38%]' : 'group-data-[drop~=above]/line:max-w-[30%]',
+      )}
+      data-place=""
+    >
       {project ? (
-        <span className={cn(CUT, 'min-w-0')} data-place-project="">
+        <span className="min-w-0 truncate" data-place-project="" data-cuts="">
           {project}
         </span>
       ) : null}
       {beside ? <span className="hidden shrink-0 @min-[16rem]/container:inline">{BESIDE}</span> : null}
       {above.length ? (
-        <span className={cn(CUT, 'hidden min-w-0 shrink-[100000] @min-[26rem]/container:inline')} data-place-above="">
+        <span className="shrink-0 group-data-[drop~=above]/line:hidden" data-place-above="">
           {above.map((name) => `${name}${IN}`).join('')}
         </span>
       ) : null}
       {leaf ? (
-        <span className={cn(CUT, 'shrink-0', beside ? 'hidden max-w-[calc(100%-2.25rem)] @min-[16rem]/container:inline' : 'max-w-full')} data-place-leaf="">
+        <span className={cn('shrink-0 truncate', beside ? 'hidden max-w-[calc(100%-2.25rem)] @min-[16rem]/container:inline' : 'max-w-full')} data-place-leaf="" data-cuts="">
           {leaf}
         </span>
       ) : null}
       {kehikko ? (
-        <span className={cn(CUT, 'hidden min-w-0 shrink-[1000] @min-[30rem]/container:inline')} data-place-kehikko="">
+        <span className="shrink-0 group-data-[drop~=kehikko]/line:hidden" data-place-kehikko="">
           {BESIDE}
           {kehikko}
         </span>
@@ -147,11 +151,13 @@ function PlaceOf({ place: { project, above, leaf, kehikko } }: { place: Place })
 /**
  * One item, one line: its state's mark, the place, who says it, the message cut to the width that is
  * left, and when. Pressing the line goes there; the chevron (and Right, Left) opens the whole of it
- * below. As the container narrows the place gives way to the message, and the name to its icon.
+ * below. What gives way to the message, and in which order, is `fit.ts`.
  */
 export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, urgent, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, asksLabel, children }: RowProps) {
   const body = useId()
   const where = placeWords(place)
+  const line = useRef<HTMLDivElement>(null)
+  useFit(line, JSON.stringify([where, by, label, urgent, count, asks && !open, go?.label, at.short]))
   const folds = count !== undefined && count > 1
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
@@ -165,7 +171,7 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
       data-highlighted={highlighted ? '' : undefined}
       className={cn('group/row hover:bg-accent/60 rounded-sm', dim && 'opacity-80', highlighted && 'bg-amber-500/10 ring-1 ring-amber-500/50')}
     >
-      <div className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-xs" data-line="" onKeyDown={onKeyDown}>
+      <div ref={line} className="group/line flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-xs" data-line="" onKeyDown={onKeyDown}>
         <div className="relative flex h-full min-w-0 flex-1 items-center">
           <button
             type="button"
@@ -177,10 +183,10 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
             <PlaceOf place={place} />
             <span className="text-foreground/80 flex shrink-0 items-center gap-1" data-by="">
               <ModuleIcon icon={icon} by={by} />
-              <span className="sr-only max-w-24 truncate @min-[26rem]/container:not-sr-only @min-[26rem]/container:max-w-24 @min-[26rem]/container:truncate">{by}</span>
+              <span className="max-w-24 truncate group-data-[drop~=name]/line:sr-only">{by}</span>
             </span>
             {urgent ? (
-              <span className="hidden shrink-0 @min-[26rem]/container:inline-flex">
+              <span className="inline-flex shrink-0 group-data-[drop~=urgent]/line:hidden" data-urgent="">
                 <Urgent />
               </span>
             ) : null}
@@ -203,12 +209,12 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
           ) : null}
         </div>
         {go ? (
-          <Button type="button" size="sm" onClick={go.run} title={go.title} data-go="" className="hidden h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px] @min-[24rem]/container:inline-flex">
+          <Button type="button" size="sm" onClick={go.run} title={go.title} data-go="" className="inline-flex h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px] group-data-[drop~=press]/line:hidden">
             {go.label}
           </Button>
         ) : null}
         {asks && !open ? (
-          <Button type="button" size="sm" variant="outline" data-answer="" aria-label={`Answer ${label}`} onClick={() => onToggle(true)} className="hidden h-5 shrink-0 px-1.5 text-[11px] @min-[20rem]/container:inline-flex">
+          <Button type="button" size="sm" variant="outline" data-answer="" aria-label={`Answer ${label}`} onClick={() => onToggle(true)} className="inline-flex h-5 shrink-0 px-1.5 text-[11px] group-data-[drop~=press]/line:hidden">
             Answer
           </Button>
         ) : null}
