@@ -6,7 +6,7 @@ import { HostRefused } from 'kehikot-module-protocol/client'
 import type { FooterItemInput, HeaderItemInput, InboxReadResult } from 'kehikot-module-protocol'
 
 import { Screen, type Presses, type Signal } from '../src/app.tsx'
-import { DEFAULT_FILTER, NOTHING_NEEDS_YOU, OLD_HOST, type Filter } from '../src/inbox.ts'
+import { DEFAULT_FILTER, OLD_HOST, type Filter } from '../src/inbox.ts'
 import { inboxApi, type InboxApi } from '../src/wire/inbox-api.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
 import { item, readOf } from './fixtures.ts'
@@ -91,7 +91,29 @@ describe('the list', () => {
     expect(document.querySelector('b')).toBeNull()
   })
 
-  test('other projects get a section each; This kehikko groups what is about the whole project', async () => {
+  test('All projects: another project’s rows are in the same sections, naming it first', async () => {
+    show(readOf({ items: [item({ id: 'h', label: 'here', entered: 5_000 })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' }), item({ id: 'ow', state: 'working', label: 'busy there' })] }] }))
+    const needs = await screen.findByRole('region', { name: 'needs you' })
+    expect([...needs.querySelectorAll('[data-label]')].map((one) => one.textContent)).toEqual(['over there', 'here'])
+    expect(needs.textContent).toContain('Other · part 1 · Wide · Auth')
+    expect(screen.getByRole('region', { name: 'working' }).textContent).toContain('Other · part 1')
+    expect(document.querySelector('[data-elsewhere]')).toBeNull()
+  })
+
+  test('This project: other projects are left out, and one line says what needs you there and goes to All projects', async () => {
+    const onFilter = mock((_: Filter) => {})
+    const { asked, footers } = show(readOf({ elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'one' }), item({ id: 'p', label: 'two' })] }] }), {}, { filter: { show: 'needs', where: 'project' }, onFilter })
+    const line = await screen.findByRole('button', { name: '2 need you in other projects' })
+    expect(screen.queryByText('one')).toBeNull()
+    expect(document.querySelector('[data-slot="empty-title"]')?.textContent).toBe('Nothing needs you in this project')
+    expect(JSON.stringify(footers.at(-1))).toContain('Nothing needs you here · 2 need you in other projects')
+    expect((footers.at(-1)!.find((one) => one.id === 'next') as { disabled: string }).disabled).toBe('Nothing needs you in this project. 2 need you in other projects.')
+    fireEvent.click(line)
+    expect(onFilter).toHaveBeenCalledWith({ show: 'needs', where: 'everywhere' })
+    expect(acts(asked)).toEqual([])
+  })
+
+  test('This kehikko groups what is about the whole project, and leaves other projects out', async () => {
     show(
       readOf({ items: [item({ id: 'p', project: true, label: 'Which epic?' }), item({ id: 'h', label: 'here' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }] }),
       {},
@@ -99,7 +121,8 @@ describe('the list', () => {
     )
     const project = await screen.findByRole('region', { name: 'this project' })
     expect(project.textContent).toContain('Which epic?')
-    expect(screen.getByRole('region', { name: 'in Other' }).textContent).toContain('Other · part 1 · Wide · Auth')
+    expect(screen.queryByText('over there')).toBeNull()
+    expect(screen.getByRole('button', { name: '1 needs you in other projects' })).toBeTruthy()
   })
 })
 
@@ -173,15 +196,43 @@ describe('acts are the person’s presses, with the right params', () => {
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.act', params: { do: 'seen-all', scope: 'here' } }]))
   })
 
+  test('with other projects’ finished listed, marking them as seen is this project’s, says so, and stays in it', async () => {
+    const elsewhere = [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', state: 'done' })] }]
+    const { asked } = show(readOf({ items: [item({ id: 'd', state: 'done' })], elsewhere }))
+    expect(screen.queryByRole('button', { name: 'Mark finished as seen' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark this project’s as seen' }))
+    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.act', params: { do: 'seen-all', scope: 'everywhere' } }]))
+    cleanup()
+    show(readOf({ elsewhere }))
+    await screen.findByRole('region', { name: 'finished' })
+    expect(screen.queryByRole('button', { name: /as seen/ })).toBeNull()
+  })
+
+  test('another project’s row: answered and dismissed with its project; a folded one dismisses its project’s only', async () => {
+    const q = item({ id: 'q', label: 'ask', question: { text: 'Go?', choices: ['Yes'], answered: null } })
+    const many = ['m1', 'm2', 'm3'].map((id) => item({ id, module: 'kehikot.many', by: 'Many' }))
+    const { asked } = show(readOf({ items: [item({ id: 'mine', module: 'kehikot.many', by: 'Many' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [q, ...many] }] }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'dismiss ask' }))
+    fireEvent.click(screen.getByRole('button', { name: 'dismiss 3 from Many in Other' }))
+    await waitFor(() =>
+      expect(acts(asked)).toEqual([
+        { method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', choice: 'Yes', project: 7 } },
+        { method: 'inbox.act', params: { do: 'dismiss', keys: [{ module: 'kehikot.claude', id: 'q' }], project: 7 } },
+        { method: 'inbox.act', params: { do: 'dismiss', keys: ['m1', 'm2', 'm3'].map((id) => ({ module: 'kehikot.many', id })), project: 7 } },
+      ]),
+    )
+  })
+
   test('Earlier: collapsed, read when opened, a row forgotten, and what is shown forgotten', async () => {
     const { asked } = show(readOf({ earlier: 2 }), {
       'inbox.log': () => ({ rows: [{ key: 'k1', module: 'kehikot.claude', id: 'old', by: 'Claude', label: 'old thing', what: 'finished', where: 'Wide', at: 1_000 }], more: false, total: 1 }),
     })
-    const trigger = await screen.findByRole('button', { name: /Earlier/ })
+    const trigger = await screen.findByRole('button', { name: /Earlier in this project/ })
     expect(asked.some((one) => one.method === 'inbox.log')).toBe(false)
     fireEvent.click(trigger)
     fireEvent.click(await screen.findByRole('button', { name: 'forget old thing' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Forget what is shown' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Forget what is shown from this project' }))
     expect(asked.find((one) => one.method === 'inbox.log')?.params).toEqual({ scope: 'everywhere', offset: 0, limit: 20 })
     await waitFor(() =>
       expect(acts(asked)).toEqual([
@@ -206,8 +257,39 @@ describe('Next', () => {
     const shown = show(readOf({ items: [item({ id: 'w', state: 'working' })] }))
     await screen.findByRole('region', { name: 'working' })
     act(() => shown.rerender({ kind: 'next', next: null, n: 1 }))
-    expect((await screen.findByRole('status')).textContent).toBe(NOTHING_NEEDS_YOU)
+    expect((await screen.findByRole('status')).textContent).toBe('Nothing needs you.')
     expect(acts(shown.asked)).toEqual([])
+  })
+
+  test('next: null from a host that keeps to this project: says so, shows what waits elsewhere, opens nothing', async () => {
+    const shown = show(readOf({ elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }] }))
+    await screen.findByText('over there')
+    act(() => shown.rerender({ kind: 'next', next: null, n: 1 }))
+    expect((await screen.findByRole('status')).textContent).toBe('Nothing needs you in this project. 1 needs you in other projects.')
+    expect(document.querySelector('[data-highlighted]')?.textContent).toContain('over there')
+    expect(acts(shown.asked)).toEqual([])
+  })
+
+  test('a host’s next that names another project’s item is opened with its project', async () => {
+    const shown = show(readOf({ elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }] }))
+    await screen.findByText('over there')
+    act(() => shown.rerender({ kind: 'next', next: { module: 'kehikot.claude', id: 'o' }, n: 1 }))
+    await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'o', project: 7 } }]))
+  })
+
+  test('the footer’s Next goes down the list, through other projects', async () => {
+    const presses: Presses = createRef() as Presses
+    const shown = show(readOf({ items: [item({ id: 'a', entered: 5_000 })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o' })] }], next: { module: 'kehikot.claude', id: 'a' } }), {}, { presses })
+    await screen.findByRole('region', { name: 'needs you' })
+    expect(JSON.stringify(shown.footers.at(-1))).toContain('2 need you')
+    act(() => presses.current?.next())
+    act(() => presses.current?.next())
+    await waitFor(() =>
+      expect(acts(shown.asked)).toEqual([
+        { method: 'inbox.open', params: { module: 'kehikot.claude', id: 'o', project: 7 } },
+        { method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } },
+      ]),
+    )
   })
 
   test('changed: read again', async () => {
@@ -260,6 +342,21 @@ describe('a small container', () => {
   })
 })
 
+describe('a small container across projects', () => {
+  test('its one line is the list’s first, naming its project, and goes there', async () => {
+    const { asked } = show(readOf({ items: [item({ id: 'a', entered: 5_000 })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }], next: { module: 'kehikot.claude', id: 'a' } }), {}, { box: { height: 56 } })
+    const line = await waitFor(() => {
+      const found = document.querySelector('[data-small-line]')
+      if (!found) throw new Error('not yet')
+      return found as HTMLElement
+    })
+    expect(line.textContent).toContain('2 need you')
+    expect(line.textContent).toContain('Other · Claude · needs you')
+    fireEvent.click(within(line).getByRole('button'))
+    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'o', project: 7 } }]))
+  })
+})
+
 describe('a host older than the Inbox', () => {
   test('its greeting does not list the Inbox: one sentence, nothing read, no header items', async () => {
     const shown = show(readOf({ items: [item({ id: 'a' })] }), {}, { host: { answers: ['state.set', 'view.goto'] } })
@@ -307,7 +404,7 @@ describe('an empty Inbox', () => {
     const shown = await seen()
     expect(shown.querySelector('[data-slot="empty-icon"] svg')).not.toBeNull()
     expect(shown.querySelector('[data-slot="empty-title"]')?.textContent).toBe('Nothing needs you')
-    expect(shown.querySelector('[data-slot="empty-description"]')?.textContent).toBe('Nothing here right now.')
+    expect(shown.querySelector('[data-slot="empty-description"]')?.textContent).toBe('Nothing in any project right now.')
     expect(within(shown).queryByRole('button')).toBeNull()
   })
 
@@ -320,14 +417,14 @@ describe('an empty Inbox', () => {
     expect(onFilter).toHaveBeenCalledWith({ show: 'all', where: 'everywhere' })
   })
 
-  test('because of the scope: names Where, and offers Everywhere', async () => {
+  test('because of the scope: names Where, and offers This project', async () => {
     const onFilter = mock((_: Filter) => {})
     show(readOf({ items: [item({ id: 'o', here: false })] }), {}, { filter: { show: 'all', where: 'here' }, onFilter })
     const shown = await seen()
-    expect(shown.querySelector('[data-slot="empty-description"]')?.textContent).toContain('Switch Where to Everywhere')
+    expect(shown.querySelector('[data-slot="empty-description"]')?.textContent).toContain('Switch Where to This project')
     expect(within(shown).queryByRole('button', { name: 'Show everything' })).toBeNull()
-    fireEvent.click(within(shown).getByRole('button', { name: 'Show everywhere' }))
-    expect(onFilter).toHaveBeenCalledWith({ show: 'all', where: 'everywhere' })
+    fireEvent.click(within(shown).getByRole('button', { name: 'Show this project' }))
+    expect(onFilter).toHaveBeenCalledWith({ show: 'all', where: 'project' })
   })
 
   test('a small container: just "Nothing needs you" in the line', async () => {

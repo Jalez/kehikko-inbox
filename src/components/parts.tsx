@@ -42,7 +42,7 @@ export function Urgent() {
 
 export function SectionHeading({ children, count, after }: { children: string; count: number; after?: React.ReactNode }) {
   return (
-    <h3 className="text-muted-foreground flex items-baseline gap-1.5 px-1.5 pt-2 pb-0.5 text-[11px] font-medium tracking-wide uppercase">
+    <h3 className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 px-1.5 pt-2 pb-0.5 text-[11px] font-medium tracking-wide uppercase">
       {children}
       <span className="font-normal tabular-nums normal-case">{count}</span>
       {after ? <span className="ml-auto font-normal normal-case">{after}</span> : null}

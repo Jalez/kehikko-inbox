@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, ageWords, FOLD_FROM } from '../src/inbox.ts'
+import {
+  arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, ageWords, nextUp, nothingNext, scopeOf,
+  seenAllReaches, seenAllWords, earlierWords, forgetWords, emptyWords, elsewhereWords, FOLD_FROM, type Shown,
+} from '../src/inbox.ts'
 import { item, readOf } from './fixtures.ts'
 
-const ids = (list: { id: string }[]) => list.map((one) => one.id)
+const ids = (list: readonly Shown[]) => list.map((one) => one.item.id)
+const shown = (list: ReturnType<typeof item>[]): Shown[] => list.map((one) => ({ item: one }))
 
 describe('the sections and their order', () => {
   test('Needs you: urgent first, then the longest waiting', () => {
@@ -57,23 +61,57 @@ describe('the sections and their order', () => {
       elsewhere: [{ project: { id: 2, name: 'Other' }, items: [item({ id: 'o-w', state: 'working' }), item({ id: 'o-a' })] }],
     })
     const s = arrange(read, { show: 'needs', where: 'everywhere' })
-    expect(ids(s.needs)).toEqual(['a'])
+    expect(ids(s.needs)).toEqual(['a', 'o-a'])
     expect(s.working).toEqual([])
     expect(s.finished).toEqual([])
     expect(s.seen).toEqual([])
-    expect(s.elsewhere.map((one) => ids(one.items))).toEqual([['o-a']])
+    expect(s.elsewhere).toBe(0)
   })
 
-  test('another project: what needs you, then working, then finished; empty projects are left out', () => {
-    const read = readOf({
-      elsewhere: [
-        { project: { id: 2, name: 'Other' }, items: [item({ id: 'd', state: 'done' }), item({ id: 'w', state: 'working' }), item({ id: 'a' })] },
-        { project: { id: 3, name: 'Quiet' }, items: [item({ id: 'seen', state: 'done', seen: true })] },
-      ],
-    })
-    const s = arrange(read, { show: 'all', where: 'here' })
-    expect(s.elsewhere).toHaveLength(1)
-    expect(ids(s.elsewhere[0]!.items)).toEqual(['a', 'w', 'd'])
+  const other = { id: 7, name: 'Other' }
+  const third = { id: 3, name: 'Third' }
+  const across = readOf({
+    items: [
+      item({ id: 'here-old', entered: 1_000 }),
+      item({ id: 'here-low', entered: 10, priority: 'low' }),
+      item({ id: 'here-w', state: 'working', entered: 9_000 }),
+      item({ id: 'here-d', state: 'done', entered: 1_000 }),
+      item({ id: 'not-this-kehikko', here: false, entered: 8_000 }),
+    ],
+    elsewhere: [
+      { project: other, items: [item({ id: 'o-new', entered: 5_000 }), item({ id: 'o-w', state: 'working', entered: 1 }), item({ id: 'o-d', state: 'done', entered: 9_000 }), item({ id: 'o-seen', state: 'done', seen: true })] },
+      { project: third, items: [item({ id: 't-urgent', entered: 9_999, priority: 'urgent' }), item({ id: 't-oldest', entered: 500 }), item({ id: 't-w', state: 'working', entered: 0 })] },
+    ],
+  })
+
+  test('All projects: ONE Needs you by pressing alone, each of another project’s with that project', () => {
+    const s = arrange(across, { show: 'all', where: 'everywhere' })
+    expect(ids(s.needs)).toEqual(['t-urgent', 't-oldest', 'here-old', 'o-new', 'not-this-kehikko', 'here-low'])
+    expect(s.needs.map((one) => one.project?.name ?? null)).toEqual(['Third', 'Third', null, 'Other', null, null])
+    expect(placeSaid(s.needs[0]!.item, s.needs[0]!.project)).toBe('Third · part 1 · Wide · Auth')
+  })
+
+  test('the same item equally pressing in two projects: this project’s first', () => {
+    const read = readOf({ items: [item({ id: 'same' })], elsewhere: [{ project: other, items: [item({ id: 'same' })] }] })
+    expect(arrange(read, { show: 'all', where: 'everywhere' }).needs.map((one) => one.project?.id ?? null)).toEqual([null, 7])
+  })
+
+  test('All projects: Working and Finished are this project first, then the others; seen elsewhere is not listed', () => {
+    const s = arrange(across, { show: 'all', where: 'everywhere' })
+    expect(ids(s.working)).toEqual(['here-w', 'o-w', 't-w'])
+    expect(ids(s.finished)).toEqual(['here-d', 'o-d'])
+    expect(s.seen).toEqual([])
+    expect(s.elsewhere).toBe(0)
+  })
+
+  test('This project and This kehikko leave other projects out, and count what needs you there', () => {
+    const project = arrange(across, { show: 'all', where: 'project' })
+    expect(ids(project.needs)).toEqual(['here-old', 'not-this-kehikko', 'here-low'])
+    expect(ids(project.working)).toEqual(['here-w'])
+    expect(project.elsewhere).toBe(3)
+    const here = arrange(across, { show: 'needs', where: 'here' })
+    expect(ids(here.needs)).toEqual(['here-old', 'here-low'])
+    expect(here.elsewhere).toBe(3)
   })
 })
 
@@ -86,25 +124,35 @@ describe('one module’s repeats fold', () => {
       item({ id: 'a3', module: 'm.a' }),
       item({ id: 'b2', module: 'm.b' }),
     ]
-    const rows = fold(list)
+    const rows = fold(shown(list))
     expect(rows.map((row) => ids(row.members))).toEqual([['a1', 'a2', 'a3'], ['b1'], ['b2']])
+  })
+
+  test('never across projects, so dismissing a folded row is one project’s', () => {
+    const project = { id: 7, name: 'Other' }
+    const list: Shown[] = [...shown([item({ id: 'a1' }), item({ id: 'a2' })]), ...['b1', 'b2', 'b3'].map((id) => ({ item: item({ id }), project }))]
+    const rows = fold(list)
+    expect(rows.map((row) => ids(row.members))).toEqual([['a1'], ['a2'], ['b1', 'b2', 'b3']])
+    expect(rows[2]!.head.project).toEqual(project)
   })
 })
 
 describe('words', () => {
   test('the count says what needs you, what is working and what finished', () => {
     expect(tallySaid({ needs: 2, working: 1, finished: 0, elsewhere: 0 })).toBe('2 need you · 1 working')
-    expect(tallySaid({ needs: 1, working: 0, finished: 3, elsewhere: 1 })).toBe('1 needs you · 3 finished · 1 in other project')
+    expect(tallySaid({ needs: 1, working: 0, finished: 3, elsewhere: 1 })).toBe('1 needs you · 3 finished · 1 in other projects')
+    expect(tallySaid({ needs: 0, working: 1, finished: 0, elsewhere: 2 })).toBe('Nothing needs you here · 1 working · 2 need you in other projects')
     expect(tallySaid({ needs: 0, working: 0, finished: 0, elsewhere: 0 })).toBe('Nothing needs you')
     expect(tallySaid({ needs: 0, working: 2, finished: 0, elsewhere: 0 })).toBe('Nothing needs you · 2 working')
   })
 
-  test('the tally counts the project group too, and other projects’ needs', () => {
+  test('the tally counts what the filter reaches: the project group, and every project under All projects', () => {
     const read = readOf({
       items: [item({ id: 'a' }), item({ id: 'p', project: true }), item({ id: 'w', state: 'working' })],
       elsewhere: [{ project: { id: 2, name: 'Other' }, items: [item({ id: 'o' }), item({ id: 'ow', state: 'working' })] }],
     })
     expect(tallyOf(arrange(read, { show: 'all', where: 'here' }))).toEqual({ needs: 2, working: 1, finished: 0, elsewhere: 1 })
+    expect(tallyOf(arrange(read, { show: 'all', where: 'everywhere' }))).toEqual({ needs: 3, working: 2, finished: 0, elsewhere: 0 })
   })
 
   test('a place: the host’s words, with another project’s name first', () => {
@@ -123,24 +171,72 @@ describe('words', () => {
 })
 
 describe('what a small container shows, and what Next names', () => {
-  test('the top item is what Next names, with its project when it is another’s', () => {
-    const read = readOf({
-      items: [item({ id: 'a' })],
-      elsewhere: [{ project: { id: 2, name: 'Other' }, items: [item({ id: 'o' })] }],
-      next: { module: 'kehikot.claude', id: 'o' },
-    })
-    const top = topOf(read, arrange(read, { show: 'all', where: 'everywhere' }))
-    expect(top?.item.id).toBe('o')
-    expect(top?.project).toEqual({ id: 2, name: 'Other' })
+  const read = readOf({
+    items: [item({ id: 'a', entered: 2_000 }), item({ id: 'w', state: 'working' })],
+    elsewhere: [{ project: { id: 2, name: 'Other' }, items: [item({ id: 'o', entered: 1_000 })] }],
+    next: { module: 'kehikot.claude', id: 'a' },
+  })
+  const all = arrange(read, { show: 'all', where: 'everywhere' })
+
+  test('the top item is the list’s own first, in whichever project', () => {
+    expect(topOf(all)).toEqual({ item: expect.objectContaining({ id: 'o' }), project: { id: 2, name: 'Other' } })
+    expect(topOf(arrange(read, { show: 'all', where: 'project' }))?.item.id).toBe('a')
     expect(findItem(read, { module: 'kehikot.claude', id: 'missing' })).toBeNull()
+    expect(findItem(read, { module: 'kehikot.claude', id: 'o' })?.project?.id).toBe(2)
   })
 
-  test('without a next: what needs you, else what is working', () => {
-    const read = readOf({ items: [item({ id: 'w', state: 'working' }), item({ id: 'a', entered: 9_000 })] })
-    expect(topOf(read, arrange(read, { show: 'all', where: 'everywhere' }))?.item.id).toBe('a')
+  test('Next goes down the list and wraps; a last that is gone starts over', () => {
+    expect(nextUp(all, null)?.item.id).toBe('o')
+    expect(nextUp(all, { module: 'kehikot.claude', id: 'o', project: 2 })?.item.id).toBe('a')
+    expect(nextUp(all, { module: 'kehikot.claude', id: 'a' })?.item.id).toBe('o')
+    expect(nextUp(all, { module: 'kehikot.claude', id: 'gone' })?.item.id).toBe('o')
+    expect(nextUp(arrange(readOf(), { show: 'all', where: 'everywhere' }), null)).toBeNull()
+  })
+
+  test('one item in two projects is two steps of Next; after its project opened it is found by its key', () => {
+    const twice = arrange(readOf({ items: [item({ id: 'x' }), item({ id: 'y', entered: 9_000 })], elsewhere: [{ project: { id: 2, name: 'Other' }, items: [item({ id: 'x' })] }] }), { show: 'all', where: 'everywhere' })
+    expect(nextUp(twice, { module: 'kehikot.claude', id: 'x' })?.project?.id).toBe(2)
+    expect(nextUp(twice, { module: 'kehikot.claude', id: 'x', project: 2 })?.item.id).toBe('y')
+    expect(nextUp(all, { module: 'kehikot.claude', id: 'a', project: 1 })?.item.id).toBe('o')
+  })
+
+  test('without anything that needs you: what is working', () => {
     const quiet = readOf({ items: [item({ id: 'w', state: 'working' })] })
-    expect(topOf(quiet, arrange(quiet, { show: 'all', where: 'everywhere' }))?.item.id).toBe('w')
-    expect(topOf(readOf(), arrange(readOf(), { show: 'all', where: 'everywhere' }))).toBeNull()
+    expect(topOf(arrange(quiet, { show: 'all', where: 'everywhere' }))?.item.id).toBe('w')
+    expect(topOf(arrange(readOf(), { show: 'all', where: 'everywhere' }))).toBeNull()
+  })
+})
+
+describe('what is said of the scope, and whose a bulk act is', () => {
+  test('the host’s scopes are both inside one project', () => {
+    expect([scopeOf('everywhere'), scopeOf('project'), scopeOf('here')]).toEqual(['everywhere', 'everywhere', 'here'])
+  })
+
+  test('the line and Next’s words', () => {
+    expect(elsewhereWords(1)).toBe('1 needs you in other projects')
+    expect(elsewhereWords(2)).toBe('2 need you in other projects')
+    expect(nothingNext('everywhere', 0)).toBe('Nothing needs you.')
+    expect(nothingNext('project', 2)).toBe('Nothing needs you in this project. 2 need you in other projects.')
+    expect(nothingNext('here', 0)).toBe('Nothing needs you on this kehikko.')
+  })
+
+  test('bulk labels: plain for this project’s rows, its own name when others are listed, none when only others are', () => {
+    const mine: Shown = { item: item({ id: 'a', state: 'done' }) }
+    const theirs: Shown = { item: item({ id: 'b', state: 'done' }), project: { id: 2, name: 'Other' } }
+    expect(seenAllWords([mine])).toBe('Mark finished as seen')
+    expect(seenAllWords([mine, theirs])).toBe('Mark this project’s as seen')
+    expect([seenAllReaches([theirs]), seenAllReaches([theirs, mine])]).toEqual([false, true])
+    expect(['everywhere', 'project', 'here'].map((where) => earlierWords(where as 'here'))).toEqual(['Earlier in this project', 'Earlier', 'Earlier'])
+    expect(forgetWords('everywhere')).toBe('Forget what is shown from this project')
+    expect(forgetWords('project')).toBe('Forget what is shown')
+  })
+
+  test('why the list is empty, by the scope', () => {
+    const say = (where: 'everywhere' | 'project' | 'here', moreElsewhere = false) => emptyWords({ filter: { show: 'all', where }, hiddenByFilter: false, moreElsewhere })
+    expect(say('everywhere')).toBe('Nothing in any project right now.')
+    expect(say('project')).toBe('Nothing in this project right now.')
+    expect(say('here')).toBe('Nothing on this kehikko right now.')
+    expect(say('here', true)).toContain('This project')
   })
 })
 
@@ -155,8 +251,8 @@ describe('an offer (go)', () => {
     expect(stateSaid(offer)).toBe('offers to show you')
     /* Never folded with the module's other rows: its button is the point. */
     const many = [1, 2, 3, 4, 5].map((n) => item({ id: `d${n}`, state: 'done' }))
-    const rows = fold([...many, offer])
-    expect(rows.find((one) => one.head.id === 'offer:1')?.members).toHaveLength(1)
-    expect(rows.find((one) => one.head.id !== 'offer:1')?.members.length).toBe(5)
+    const rows = fold(shown([...many, offer]))
+    expect(rows.find((one) => one.head.item.id === 'offer:1')?.members).toHaveLength(1)
+    expect(rows.find((one) => one.head.item.id !== 'offer:1')?.members.length).toBe(5)
   })
 })
