@@ -28,7 +28,11 @@
         "options": [
           {
             "id": "everywhere",
-            "label": "Everywhere"
+            "label": "All projects"
+          },
+          {
+            "id": "project",
+            "label": "This project"
           },
           {
             "id": "here",
@@ -78,7 +82,11 @@
         "options": [
           {
             "id": "everywhere",
-            "label": "Everywhere"
+            "label": "All projects"
+          },
+          {
+            "id": "project",
+            "label": "This project"
           },
           {
             "id": "here",
@@ -143,7 +151,11 @@
         "options": [
           {
             "id": "everywhere",
-            "label": "Everywhere"
+            "label": "All projects"
+          },
+          {
+            "id": "project",
+            "label": "This project"
           },
           {
             "id": "here",
@@ -157,11 +169,11 @@
       {
         "kind": "text",
         "id": "count",
-        "text": "2 need you · 1 working · 1 in other project",
+        "text": "2 need you · 1 working · 1 in other projects",
         "level": "warn",
         "align": "start",
         "optional": false,
-        "tooltip": "2 need you · 1 working · 1 in other project."
+        "tooltip": "2 need you · 1 working · 1 in other projects."
       },
       {
         "kind": "run",
@@ -208,7 +220,11 @@
         "options": [
           {
             "id": "everywhere",
-            "label": "Everywhere"
+            "label": "All projects"
+          },
+          {
+            "id": "project",
+            "label": "This project"
           },
           {
             "id": "here",

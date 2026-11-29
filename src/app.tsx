@@ -13,22 +13,30 @@ import {
   ADOPT_READ_FIRST,
   UNDO_WORDS,
   DEFAULT_FILTER,
-  NOTHING_NEEDS_YOU,
   OLD_HOST,
   PROJECT_GROUP,
   SMALL_BELOW,
   STOP_TITLE,
   ageWords,
   arrange,
+  earlierWords,
+  elsewhereWords,
   emptyWords,
   findItem,
   isNothing,
   fold,
+  forgetWords,
   keyOf,
   mutedWords,
+  nextUp,
+  nothingNext,
+  nothingTitle,
   goTitle,
   goWords,
   placeSaid,
+  scopeOf,
+  seenAllReaches,
+  seenAllWords,
   stateSaid,
   stopWords,
   tallyOf,
@@ -36,6 +44,8 @@ import {
   topOf,
   type Arranged,
   type Filter,
+  type Gone,
+  type Shown,
 } from '@/inbox'
 import { answersNoInbox, inboxApi, isTooOld, sentence, type InboxApi } from '@/wire/inbox-api'
 import { useKehikot, type Host } from '@/wire/use-kehikot'
@@ -117,6 +127,8 @@ export function Screen({
   /* What the last act came to when it was not done — the host's sentence — or "Nothing needs you". */
   const [said, setSaid] = useState<string | null>(null)
   const [highlight, setHighlight] = useState<string | null>(null)
+  /* What Next last went to, so that Next again goes to the one after it. */
+  const [last, setLast] = useState<Gone | null>(null)
   const hosted = host.where === 'hosted'
   /*
    * When what an item offers to adopt is asked again besides a new record (`List`): the host said
@@ -187,24 +199,46 @@ export function Screen({
     [api, after],
   )
 
-  /** Next: what the host says needs the person first, or "Nothing needs you". */
-  const goNext = useCallback(
-    (key: InboxKey | null) => {
-      if (!key) {
-        setHighlight(null)
-        setSaid(NOTHING_NEEDS_YOU)
-        return
-      }
-      const found = readNow.current ? findItem(readNow.current, key) : null
-      open(key, found?.project?.id)
+  const arranged = useMemo(() => (read ? arrange(read, filter) : null), [read, filter])
+  const tally = useMemo(() => (arranged ? tallyOf(arranged) : null), [arranged])
+  const next = useMemo(() => (arranged ? nextUp(arranged, last) : null), [arranged, last])
+  /* What the list says now, for a press that arrives between two draws. */
+  const listNow = useRef({ arranged, next, where: filter.where })
+  listNow.current = { arranged, next, where: filter.where }
+
+  const goTo = useCallback(
+    ({ item, project }: Pick<Shown, 'project'> & { item: InboxKey }) => {
+      setLast({ module: item.module, id: item.id, ...(project ? { project: project.id } : {}) })
+      open(item, project?.id)
     },
     [open],
   )
 
-  /* The footer's Next, pressed in the host's footer: the next thing as last read. */
+  /** The host's own Next: the item it named, or "Nothing needs you" as far as it looked. */
+  const goNamed = useCallback(
+    (key: InboxKey | null) => {
+      if (key) {
+        goTo((readNow.current && findItem(readNow.current, key)) ?? { item: key })
+        return
+      }
+      /* A host whose Next keeps to this project says null while another project's thing waits. That
+         one is shown, not opened: the host takes an open without a press only for what it named. */
+      const { next: waiting, where, arranged: list } = listNow.current
+      const others = list ? list.elsewhere + list.needs.filter((one) => one.project).length : 0
+      setHighlight(waiting ? keyOf(waiting.item, waiting.project?.id) : null)
+      setSaid(nothingNext(others && where === 'everywhere' ? 'project' : where, others))
+    },
+    [goTo],
+  )
+
+  /* Next in the footer, the host's or the page's: the next thing the list says needs the person. */
+  const goNext = useCallback(() => {
+    const { next: up } = listNow.current
+    if (up) goTo(up)
+  }, [goTo])
   useEffect(() => {
     if (!presses) return
-    presses.current = { next: () => goNext(readNow.current?.next ?? null) }
+    presses.current = { next: goNext }
     return () => {
       presses.current = null
     }
@@ -219,8 +253,8 @@ export function Screen({
     if (signal.kind === 'changed') {
       reread()
       askOffersAgain()
-    } else goNext(signal.next)
-  }, [signal, reread, goNext, askOffersAgain])
+    } else goNamed(signal.next)
+  }, [signal, reread, goNamed, askOffersAgain])
 
   /* The highlighted row is scrolled to, and the highlight goes after a moment. */
   useEffect(() => {
@@ -231,9 +265,6 @@ export function Screen({
     return () => clearTimeout(timer)
   }, [highlight])
 
-  const arranged = useMemo(() => (read ? arrange(read, filter) : null), [read, filter])
-  const tally = useMemo(() => (arranged ? tallyOf(arranged) : null), [arranged])
-
   /* The header: the filter, declared again whenever it changes; nothing on a host that cannot answer. */
   const { header } = host
   const items = useMemo(() => headerItems(filter, tooOld), [filter, tooOld])
@@ -241,7 +272,7 @@ export function Screen({
 
   /* The footer the host draws: the count and Next beside it. */
   const drawsFooter = hosted && host.drawsFooter === true
-  const footerSaid = drawsFooter && !cover ? JSON.stringify(footerItems({ tally, next: Boolean(read?.next), trouble, tooOld })) : null
+  const footerSaid = drawsFooter && !cover ? JSON.stringify(footerItems({ tally, next: next !== null, trouble, where: filter.where, tooOld })) : null
   const { footer } = host
   useEffect(() => {
     if (footerSaid) footer?.(JSON.parse(footerSaid))
@@ -266,7 +297,7 @@ export function Screen({
           </Cover>
         </div>
       ) : small ? (
-        <Small read={read} arranged={arranged} trouble={trouble} said={said} highlight={highlight} onOpen={open} />
+        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} onOpen={open} />
       ) : (
         <>
           <main data-kehikot-scroll className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-1">
@@ -291,9 +322,9 @@ export function Screen({
                 size="sm"
                 variant="outline"
                 className="h-6 px-2 text-[11px]"
-                disabled={!read?.next}
+                disabled={next === null}
                 title="Go to the next thing that needs you (Alt+Shift+N)"
-                onClick={() => goNext(read?.next ?? null)}
+                onClick={goNext}
               >
                 Next
               </Button>
@@ -309,6 +340,7 @@ export function Screen({
 function Small({
   read,
   arranged,
+  top,
   trouble,
   said,
   highlight,
@@ -316,6 +348,7 @@ function Small({
 }: {
   read: InboxReadResult | null
   arranged: Arranged | null
+  top: Shown | null
   trouble: string | null
   said: string | null
   highlight: string | null
@@ -329,19 +362,16 @@ function Small({
     ) : null
   }
   const tally = tallyOf(arranged)
-  const top = topOf(read, arranged)
   const key = top ? keyOf(top.item, top.project?.id) : null
   return (
     <div className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs" data-small-line="" title={said ?? undefined}>
-      <span className={cn('shrink-0 tabular-nums', tally.needs ? ATTENTION : 'text-muted-foreground')} data-small-count="">
+      <span className={cn('min-w-0 tabular-nums', top ? 'max-w-[45%] shrink-0 truncate' : 'truncate', tally.needs ? ATTENTION : 'text-muted-foreground')} title={tallySaid(tally)} data-small-count="">
         {tallySaid(tally)}
       </span>
       {top && top.item.go ? (
         <span className="flex min-w-0 flex-1 items-center gap-1.5" data-key={key} data-highlighted={highlight === key ? '' : undefined}>
           <Dot state={top.item.state} />
-          <span className="text-muted-foreground shrink-0">
-            {top.item.by} · {stateSaid(top.item)}
-          </span>
+          <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
           <span className="min-w-0 flex-1 truncate" title={top.item.label}>
             {top.item.label}
           </span>
@@ -361,20 +391,21 @@ function Small({
           type="button"
           data-key={key}
           data-highlighted={highlight === key ? '' : undefined}
-          title={`${top.item.by} · ${stateSaid(top.item)}: ${top.item.label}`}
+          title={`${bySaid(top)}: ${top.item.label}`}
           className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-1.5 truncate rounded-sm px-1 text-left outline-none focus-visible:ring-[3px]"
           onClick={() => onOpen(top.item, top.project?.id)}
         >
           <Dot state={top.item.state} />
-          <span className="text-muted-foreground shrink-0">
-            {top.item.by} · {stateSaid(top.item)}
-          </span>
-          <span className="min-w-0 truncate">{top.item.label}</span>
+          <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
+          <span className="min-w-0 flex-1 truncate">{top.item.label}</span>
         </button>
       ) : null}
     </div>
   )
 }
+
+/** Who says it and what, with another project's name first: "Other · Claude · needs you". */
+const bySaid = ({ item, project }: Shown) => [project?.name, item.by, stateSaid(item)].filter(Boolean).join(' · ')
 
 function List({
   read,
@@ -451,7 +482,7 @@ function List({
       (error: unknown): Answered => ({ ok: false, why: sentence(error) }),
     )
 
-  const row = (item: InboxItem, project?: { id: number; name: string }, member = false) => {
+  const row = ({ item, project }: Shown, member = false) => {
     const key = keyOf(item, project?.id)
     return (
       <Row
@@ -502,21 +533,22 @@ function List({
     )
   }
 
-  const folded = (list: readonly InboxItem[], project?: { id: number; name: string }) =>
-    fold(list, project?.id).flatMap((group) => {
-      if (group.members.length === 1) return [row(group.head, project)]
+  const folded = (list: readonly Shown[]) =>
+    fold(list).flatMap((group) => {
+      const { item: head, project } = group.head
+      if (group.members.length === 1) return [row(group.head)]
       const open = unfolded.has(group.key)
       const out = [
         <Row
           key={group.key}
           rowKey={group.key}
-          dot={<Dot state={group.head.state} />}
-          by={group.head.by}
-          state={stateSaid({ state: group.head.state })}
-          label={group.head.label}
-          place={placeSaid(group.head, project)}
-          age={ageWords(now, group.head.entered)}
-          urgent={group.members.some((one) => one.priority === 'urgent')}
+          dot={<Dot state={head.state} />}
+          by={head.by}
+          state={stateSaid({ state: head.state })}
+          label={head.label}
+          place={placeSaid(head, project)}
+          age={ageWords(now, head.entered)}
+          urgent={group.members.some((one) => one.item.priority === 'urgent')}
           count={group.members.length}
           expanded={open}
           pressTitle={open ? 'Fold these' : `Show all ${group.members.length}`}
@@ -528,16 +560,22 @@ function List({
               return next
             })
           }
-          {...mute(group.head)}
-          {...(group.head.state !== 'working'
-            ? { action: { label: `dismiss ${group.members.length} from ${group.head.by}`, title: 'Dismiss all of these', run: () => dismiss(group.members, project?.id) } }
+          {...mute(head)}
+          {...(head.state !== 'working'
+            ? {
+                action: {
+                  label: `dismiss ${group.members.length} from ${head.by}${project ? ` in ${project.name}` : ''}`,
+                  title: project ? `Dismiss all of these in ${project.name}` : 'Dismiss all of these',
+                  run: () => dismiss(group.members.map((one) => one.item), project?.id),
+                },
+              }
             : {})}
         />,
       ]
       if (open) {
         out.push(
           <li key={`${group.key}:members`} className="border-border/60 ml-3 border-l">
-            <ul>{group.members.map((member) => row(member, project, true))}</ul>
+            <ul>{group.members.map((member) => row(member, true))}</ul>
           </li>,
         )
       }
@@ -552,6 +590,17 @@ function List({
 
   return (
     <>
+      {arranged.elsewhere ? (
+        <button
+          type="button"
+          data-elsewhere={arranged.elsewhere}
+          title="Show all projects"
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 mx-1.5 mt-1 w-fit max-w-full shrink-0 rounded-sm text-left text-[11px] underline underline-offset-2 outline-none focus-visible:ring-[3px]"
+          onClick={() => onFilter({ ...filter, where: 'everywhere' })}
+        >
+          {elsewhereWords(arranged.elsewhere)}
+        </button>
+      ) : null}
       {untracked ? (
         <div className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-[11px]" data-untracked="" role="status">
           <span className="min-w-0 truncate">Not tracked: {untracked.label}</span>
@@ -572,7 +621,7 @@ function List({
             <EmptyMedia variant="icon">
               <InboxIcon aria-hidden />
             </EmptyMedia>
-            <EmptyTitle className="text-base">Nothing needs you</EmptyTitle>
+            <EmptyTitle className="text-base">{nothingTitle(filter.where)}</EmptyTitle>
             <EmptyDescription>{emptyWords({ filter, hiddenByFilter, moreElsewhere })}</EmptyDescription>
           </EmptyHeader>
           {hiddenByFilter || moreElsewhere ? (
@@ -583,8 +632,8 @@ function List({
                 </Button>
               ) : null}
               {moreElsewhere ? (
-                <Button size="sm" variant="outline" onClick={() => onFilter({ ...filter, where: 'everywhere' })}>
-                  Show everywhere
+                <Button size="sm" variant="outline" onClick={() => onFilter({ ...filter, where: 'project' })}>
+                  Show this project
                 </Button>
               ) : null}
             </EmptyContent>
@@ -609,13 +658,15 @@ function List({
           <SectionHeading
             count={arranged.finished.length}
             after={
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-foreground text-[11px]"
-                onClick={() => void after(api.act({ do: 'seen-all', scope: filter.where }), 'done')}
-              >
-                Mark finished as seen
-              </button>
+              seenAllReaches(arranged.finished) ? (
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-foreground text-[11px]"
+                  onClick={() => void after(api.act({ do: 'seen-all', scope: scopeOf(filter.where) }), 'done')}
+                >
+                  {seenAllWords(arranged.finished)}
+                </button>
+              ) : null
             }
           >
             Finished
@@ -630,15 +681,8 @@ function List({
         </section>
       ) : null}
 
-      {arranged.elsewhere.map(({ project, items }) => (
-        <section key={`project:${project.id}`} aria-label={`in ${project.name}`} data-section={`elsewhere-${project.id}`}>
-          <SectionHeading count={items.length}>{`In ${project.name}`}</SectionHeading>
-          <ul>{items.map((item) => row(item, project))}</ul>
-        </section>
-      ))}
-
       {filter.show === 'all' ? (
-        <Earlier read={read} seen={arranged.seen} where={filter.where} api={api} now={now} after={after} setSaid={setSaid} onDismiss={(item) => dismiss([item])} />
+        <Earlier read={read} seen={arranged.seen.map((one) => one.item)} where={filter.where} api={api} now={now} after={after} setSaid={setSaid} onDismiss={(item) => dismiss([item])} />
       ) : null}
 
       {muted.length ? (
@@ -695,6 +739,7 @@ function Earlier({
   setSaid(said: string | null): void
   onDismiss(item: InboxItem): void
 }) {
+  const scope = scopeOf(where)
   const [open, setOpen] = useState(false)
   const [log, setLog] = useState<InboxLogResult | null>(null)
   const [more, setMore] = useState(false)
@@ -703,7 +748,7 @@ function Earlier({
   useEffect(() => {
     if (!open) return
     let live = true
-    api.log(where, 0, PAGE).then(
+    api.log(scope, 0, PAGE).then(
       (got) => {
         if (live) setLog(got)
       },
@@ -714,12 +759,12 @@ function Earlier({
     return () => {
       live = false
     }
-  }, [open, where, read.rev, api, setSaid])
+  }, [open, scope, read.rev, api, setSaid])
 
   const loadMore = () => {
     if (!log || more) return
     setMore(true)
-    api.log(where, log.rows.length, PAGE).then(
+    api.log(scope, log.rows.length, PAGE).then(
       (got) => {
         setMore(false)
         setLog((was) => (was ? { rows: [...was.rows, ...got.rows], more: got.more, total: got.total } : got))
@@ -740,7 +785,7 @@ function Earlier({
         <h3 className="px-1 pt-2 pb-0.5">
           <CollapsibleTrigger className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex w-full items-center gap-1 rounded-sm px-0.5 text-[11px] font-medium tracking-wide uppercase outline-none focus-visible:ring-[3px]">
             {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-            Earlier
+            {earlierWords(where)}
             <span className="font-normal tabular-nums normal-case">{total}</span>
           </CollapsibleTrigger>
         </h3>
@@ -781,7 +826,7 @@ function Earlier({
                     action={{
                       label: `forget ${one.label}`,
                       title: 'Forget — remove it from the log',
-                      run: () => void after(api.act({ do: 'forget', keys: [{ module: one.module, id: one.id }], scope: where }), 'done'),
+                      run: () => void after(api.act({ do: 'forget', keys: [{ module: one.module, id: one.id }], scope }), 'done'),
                     }}
                   />
                 ))
@@ -800,9 +845,9 @@ function Earlier({
                   type="button"
                   className="text-muted-foreground hover:text-foreground text-[11px]"
                   title="Remove from the log what is shown here — what is open is not touched"
-                  onClick={() => void after(api.act({ do: 'forget', scope: where }), 'done')}
+                  onClick={() => void after(api.act({ do: 'forget', scope }), 'done')}
                 >
-                  Forget what is shown
+                  {forgetWords(where)}
                 </button>
               </div>
             ) : null}

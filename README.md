@@ -18,7 +18,7 @@ is working, what finished. Until protocol 2.79.0 only the host drew it, in its b
 draws it on a kehikko instead, under the capability `inbox:person`:
 
 - `inbox.read` — the record of the project the frame stands in, the other projects' live items,
-  what Next goes to, how much is in Earlier, and the muted modules.
+  what the host's Next goes to, how much is in Earlier, and the muted modules.
 - `inbox.log` — Earlier, a page at a time.
 - `inbox.act` (seen, dismiss, forget, seen-all), `inbox.answer`, `inbox.open`, `inbox.use` — the
   person's acts. A host takes every one but `seen` only on the person's fresh press in the frame,
@@ -36,16 +36,21 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
 
 ## The page
 
-- **Needs you** (urgent first, then the longest waiting), **Working**, **Finished** (unseen,
-  newest first), **This project** (in "This kehikko", what is about the whole project),
-  **In <project>** for each other project, and **Earlier** (collapsed; what finished and was
-  seen, then the log, paged, each row forgettable, and "Forget what is shown").
+- **Needs you** (one list across projects: urgent first, then the longest waiting), **Working**,
+  **Finished** (unseen, newest first; both this project first, then the others), **This project** (in
+  "This kehikko", what is about the whole project), and **Earlier** (collapsed; what finished and was
+  seen, then the log, paged, each row forgettable, and "Forget what is shown"). A row from another
+  project names that project first. Earlier and every act over many are this project's alone, and say
+  so when other projects are listed: the protocol's scopes `here` and `everywhere` are both inside one
+  project.
 - Each row says WHO before what (`<by> · <state>`), then the label, the place and the age. Urgent
   is said in words. A dot always stands beside its state in words: never colour alone. Attention
   is amber, the same as the host bar's count.
 - Every string is text: never rendered as markup or a link, and no URL in one is ever opened.
-- **Header** (`kehikot.header`): Show — Everything / Needs you only; Where — Everywhere / This
-  kehikko. The module's own state, kept per container by the client's kept view (`state:keep`).
+- **Header** (`kehikot.header`): Show — Everything / Needs you only; Where — All projects
+  (the default, id `everywhere`) / This project (`project`) / This kehikko (`here`). The module's own
+  state, kept per container by the client's kept view (`state:keep`). This project and This kehikko
+  leave other projects out; one line says how many things need the person there and switches to them.
 - **Footer** (`kehikot.footer`): the count ("2 need you · 1 working") and **Next** beside it. A host
   that draws no footer gets the same row drawn by the page.
 - **A small container** (under 96 px high): the count and the most pressing item on one pressable line.

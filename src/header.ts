@@ -1,6 +1,6 @@
 import { headerItemsSchema, type HeaderItem, type PressValue } from 'kehikot-module-protocol'
 
-import { SHOWS, WHERES, type Filter, type Show, type Where } from './inbox.ts'
+import { SHOWS, WHERES, WHERE_WORDS, type Filter, type Show, type Where } from './inbox.ts'
 
 /**
  * The Inbox's header (`kehikot.header`): how it is set up, which is what it shows. Two switches,
@@ -26,10 +26,7 @@ export function headerItems(filter: Filter, tooOld = false): HeaderItem[] {
       id: 'where',
       label: 'Where',
       value: filter.where,
-      options: [
-        { id: 'everywhere', label: 'Everywhere' },
-        { id: 'here', label: 'This kehikko' },
-      ],
+      options: WHERES.map((id) => ({ id, label: WHERE_WORDS[id] })),
       agents: true,
     },
   ])
@@ -43,7 +40,7 @@ export function pressHeader(filter: Filter, item: string, value: PressValue | un
   }
   if (item === 'where') {
     if (typeof value === 'string' && (WHERES as readonly string[]).includes(value)) return { ...filter, where: value as Where }
-    return 'Where is Everywhere or This kehikko.'
+    return 'Where is All projects, This project or This kehikko.'
   }
   return `Inbox has nothing called "${item.slice(0, 40)}" to press.`
 }

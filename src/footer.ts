@@ -1,6 +1,6 @@
 import { footerItemsSchema, type FooterItem } from 'kehikot-module-protocol'
 
-import { NOTHING_NEEDS_YOU, OLD_HOST, tallySaid, type Tally } from './inbox.ts'
+import { OLD_HOST, nothingNext, tallySaid, type Tally, type Where } from './inbox.ts'
 
 /**
  * The Inbox's footer (`kehikot.footer`), in a host that draws one: what is going on now — the
@@ -14,12 +14,14 @@ export interface FooterState {
   next: boolean
   /** What went wrong reading the Inbox, or null. */
   trouble: string | null
+  /** How far the list reaches: what "nothing needs you" is said about. All projects by default. */
+  where?: Where
   tooOld?: boolean
 }
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 
-export function footerItems({ tally, next, trouble, tooOld = false }: FooterState): FooterItem[] {
+export function footerItems({ tally, next, trouble, where = 'everywhere', tooOld = false }: FooterState): FooterItem[] {
   if (tooOld) return footerItemsSchema.parse([{ kind: 'text', id: 'count', text: 'Your Inbox is in Kehikot’s bar', tooltip: OLD_HOST }])
   const items: unknown[] = []
   if (trouble) items.push({ kind: 'text', id: 'trouble', text: cut(trouble, 120), level: 'critical', tooltip: cut(trouble, 400) })
@@ -35,7 +37,7 @@ export function footerItems({ tally, next, trouble, tooOld = false }: FooterStat
     label: 'Next',
     actsOn: 'count',
     align: 'end',
-    disabled: next ? null : NOTHING_NEEDS_YOU,
+    disabled: next ? null : cut(nothingNext(where, tally.elsewhere), 120),
     tooltip: 'Go to the next thing that needs you (Alt+Shift+N)',
   })
   return footerItemsSchema.parse(items)

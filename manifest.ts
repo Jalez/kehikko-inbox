@@ -44,21 +44,21 @@ export const MANIFEST: Manifest = manifestSchema.parse({
     {
       id: 'inbox',
       label: 'Inbox',
-      scope: 'project',
-      scopeSays: 'what needs you, is working and finished in this project, and what needs you in your other projects',
+      scope: 'machine',
+      scopeSays: 'what needs you, is working and finished in every project, or only in this one, as its header says',
     },
   ],
   extensions: { emits: [], consumes: [] },
   reacts: [],
-  partless: 'The Inbox is the person’s across every epic and kehikko of the project; it sits above any one epic’s parts.',
+  partless: 'The Inbox is the person’s across every project, epic and kehikko; it sits above any one epic’s parts.',
   help: {
     summary: 'What the modules need from you, are doing and have said, in one list.',
     sections: [
       {
         title: 'Reading it',
         points: [
-          'Needs you comes first, urgent before the longest waiting; then Working and Finished.',
-          'Each row says who said it, then what, where and how long ago.',
+          'Needs you comes first, across all your projects, urgent before the longest waiting; then Working and Finished.',
+          'Each row says who said it, then what, where and how long ago. One from another project names that project first.',
           'Earlier holds what closed. Open it to see the log, and forget what you no longer want there.',
         ],
       },
@@ -74,7 +74,7 @@ export const MANIFEST: Manifest = manifestSchema.parse({
       {
         title: 'Choosing what it shows',
         points: [
-          'The header switches between everything and only what needs you, and between this kehikko and everywhere.',
+          'The header switches between everything and only what needs you, and between all projects, this project and this kehikko.',
           'Stop showing a module from its row; the foot of the list shows it again.',
         ],
       },

@@ -23,11 +23,10 @@ import {
   type InboxLogRow,
   type InboxOpenResult,
   type InboxReadResult,
+  type InboxScope,
   type InboxUseResult,
 } from 'kehikot-module-protocol'
 import { z } from 'zod'
-
-import type { Where } from '../inbox.ts'
 
 /**
  * The person's Inbox, asked of the host (protocol 2.79.0, `inbox:person`). Every call is the
@@ -55,13 +54,13 @@ export type Request = (method: string, params?: Record<string, unknown>) => Prom
 export interface ActParams {
   do: 'seen' | 'dismiss' | 'forget' | 'seen-all'
   keys?: InboxKey[]
-  scope?: Where
+  scope?: InboxScope
   project?: number
 }
 
 export interface InboxApi {
   read(): Promise<InboxReadResult>
-  log(scope: Where, offset: number, limit: number): Promise<InboxLogResult>
+  log(scope: InboxScope, offset: number, limit: number): Promise<InboxLogResult>
   act(params: ActParams): Promise<InboxActResult>
   answer(key: InboxKey, said: { choice: string } | { answer: string }, project?: number): Promise<InboxAnswerResult>
   open(key: InboxKey, project?: number): Promise<InboxOpenResult>

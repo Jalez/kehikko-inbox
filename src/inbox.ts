@@ -1,4 +1,4 @@
-import { INBOX_GO_LABEL, type InboxAdoptionResult, type InboxItem, type InboxKey, type InboxReadResult } from 'kehikot-module-protocol'
+import { INBOX_GO_LABEL, type InboxAdoptionResult, type InboxItem, type InboxKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
 
 /**
  * The Inbox's rules, pure: which item goes in which section and in what order, what a row says,
@@ -10,9 +10,22 @@ import { INBOX_GO_LABEL, type InboxAdoptionResult, type InboxItem, type InboxKey
 export type Show = 'all' | 'needs'
 export const SHOWS: readonly Show[] = ['all', 'needs']
 
-/** Where they are from: everywhere in the project (the default), or this kehikko. */
-export type Where = 'everywhere' | 'here'
-export const WHERES: readonly Where[] = ['everywhere', 'here']
+/**
+ * Where they are from: every project on this computer (the default), this project, or this kehikko.
+ *
+ * `everywhere` is the id All projects has always been pressed and kept by: until 2.5.0 it was the
+ * default and meant this project. So a container that kept it, and an agent that presses it, is on
+ * All projects, with nothing to convert and nobody held to one project. This project is the new id.
+ */
+export type Where = 'everywhere' | 'project' | 'here'
+export const WHERES: readonly Where[] = ['everywhere', 'project', 'here']
+export const WHERE_WORDS: Record<Where, string> = { everywhere: 'All projects', project: 'This project', here: 'This kehikko' }
+
+/**
+ * The scope the host's Earlier and bulk acts take. The protocol's `everywhere` is everywhere in ONE
+ * project, so All projects asks for this project: no bulk act ever reaches another one.
+ */
+export const scopeOf = (where: Where): InboxScope => (where === 'here' ? 'here' : 'everywhere')
 
 export interface Filter {
   show: Show
@@ -65,20 +78,35 @@ export const keyOf = (item: Pick<InboxItem, 'module' | 'id'>, project?: number):
   `${project ?? ''}\u0001${item.module}\u0001${item.id}`
 
 export interface Sections {
-  needs: InboxItem[]
-  working: InboxItem[]
+  needs: Shown[]
+  working: Shown[]
   /** Finished and not yet seen. */
-  finished: InboxItem[]
+  finished: Shown[]
   /** Finished things the person has been to: no longer news, shown at the top of Earlier. */
-  seen: InboxItem[]
+  seen: Shown[]
 }
 
-export function sectionsOf(items: readonly InboxItem[]): Sections {
+/** This project first, the others after it in the order given (a stable sort keeps the rest). */
+const mineFirst = (a: Shown, b: Shown): number => Number(Boolean(a.project)) - Number(Boolean(b.project))
+
+/** Projects one after the other, this one first; inside a project by `order`. */
+const perProject = (shown: readonly Shown[], order: (a: InboxItem, b: InboxItem) => number): Shown[] => {
+  const at = new Map<number | undefined, number>()
+  for (const one of [...shown].sort(mineFirst)) if (!at.has(one.project?.id)) at.set(one.project?.id, at.size)
+  return [...shown].sort((a, b) => at.get(a.project?.id)! - at.get(b.project?.id)! || order(a.item, b.item))
+}
+
+/**
+ * The sections of items of any projects. **Needs you** is ONE list across them, by how pressing each
+ * is and nothing else; Working and Finished go project by project, this one first.
+ */
+export function sectionsOf(shown: readonly Shown[]): Sections {
+  const of = (state: InboxItem['state'], seen?: boolean) => shown.filter(({ item }) => item.state === state && (seen === undefined || item.seen === seen))
   return {
-    needs: items.filter((one) => one.state === 'attention').sort(byPressing),
-    working: items.filter((one) => one.state === 'working').sort(byPressing),
-    finished: items.filter((one) => one.state === 'done' && !one.seen).sort(newestFirst),
-    seen: items.filter((one) => one.state === 'done' && one.seen).sort(newestFirst),
+    needs: of('attention').sort((a, b) => byPressing(a.item, b.item) || mineFirst(a, b)),
+    working: perProject(of('working'), byPressing),
+    finished: perProject(of('done', false), newestFirst),
+    seen: perProject(of('done', true), newestFirst),
   }
 }
 
@@ -87,43 +115,44 @@ export const PROJECT_GROUP = 'This project'
 
 export interface Arranged extends Sections {
   /** In "This kehikko", what is about the whole project, in its own group: needs, working, finished. */
-  project: InboxItem[]
-  /** The other projects with something to show, each with its items: what needs you, then working, then finished. */
-  elsewhere: { project: { id: number; name: string }; items: InboxItem[] }[]
+  project: Shown[]
+  /** How many things need the person in the projects the list leaves out: none under All projects. */
+  elsewhere: number
 }
-
-const ELSEWHERE_ORDER: Record<InboxItem['state'], number> = { attention: 0, working: 1, done: 2 }
 
 /**
  * The Inbox as the filter shows it.
  *
- * - **This kehikko** (`where: 'here'`): the items that belong to this kehikko (`here`), and in
- *   their own group "This project" the ones about the whole project (`project`). Everywhere: all of
- *   them, in the sections.
- * - **Needs you only** (`show: 'needs'`): only what needs the person, here and in other projects;
- *   nothing working, finished or seen.
- * - Other projects' items (`elsewhere`) are shown whichever kehikko this is, under each project.
+ * - **All projects** (`where: 'everywhere'`): this project's items and the other projects' in the
+ *   same sections, each of another project's with that project.
+ * - **This project**: only this project's. **This kehikko** (`here`): only those that belong to this
+ *   kehikko, and in their own group "This project" the ones about the whole project (`project`). Both
+ *   leave the other projects out, and count what needs the person there (`elsewhere`).
+ * - **Needs you only** (`show: 'needs'`): only what needs the person; nothing working, finished or seen.
  */
 export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filter: Filter): Arranged {
-  const wanted = (item: InboxItem) => filter.show === 'all' || item.state === 'attention'
-  const items = read.items.filter(wanted)
-  const grouping = filter.where === 'here'
-  const mine = grouping ? items.filter((one) => one.here && !one.project) : items
-  const s = sectionsOf(mine)
-  const p = grouping ? sectionsOf(items.filter((one) => one.project)) : null
-  const project = p ? [...p.needs, ...p.working, ...p.finished] : []
-  const seen = grouping ? [...s.seen, ...(p?.seen ?? [])].sort(newestFirst) : s.seen
-  const elsewhere = read.elsewhere
-    .map(({ project: other, items: theirs }) => ({
-      project: other,
-      items: theirs
-        .filter(wanted)
-        .filter((one) => !(one.state === 'done' && one.seen))
-        .sort((a, b) => ELSEWHERE_ORDER[a.state] - ELSEWHERE_ORDER[b.state] || (a.state === 'done' ? newestFirst(a, b) : byPressing(a, b))),
-    }))
-    .filter((one) => one.items.length > 0)
-  return { ...s, seen: filter.show === 'all' ? seen : [], project, elsewhere }
+  const wanted = ({ item }: Shown) => filter.show === 'all' || item.state === 'attention'
+  const mine: Shown[] = read.items.map((item) => ({ item }))
+  /* Another project's seen items are not listed: they would stand in an Earlier that is this project's. */
+  const theirs: Shown[] = read.elsewhere.flatMap(({ project, items }) =>
+    items.filter((one) => !(one.state === 'done' && one.seen)).map((item) => ({ item, project: { id: project.id, name: project.name } })),
+  )
+  if (filter.where === 'everywhere') return { ...sectionsOf([...mine, ...theirs].filter(wanted)), project: [], elsewhere: 0 }
+  const elsewhere = theirs.filter(({ item }) => item.state === 'attention').length
+  const items = mine.filter(wanted)
+  if (filter.where === 'project') return { ...sectionsOf(items), project: [], elsewhere }
+  const here = sectionsOf(items.filter(({ item }) => item.here && !item.project))
+  const about = sectionsOf(items.filter(({ item }) => item.project))
+  return {
+    ...here,
+    seen: perProject([...here.seen, ...about.seen], newestFirst),
+    project: [...about.needs, ...about.working, ...about.finished],
+    elsewhere,
+  }
 }
+
+/** Whether any of these is another project's. */
+export const reachesOthers = (shown: readonly Shown[]): boolean => shown.some((one) => one.project !== undefined)
 
 /* ---- rows of one module, folded ---- */
 
@@ -131,33 +160,36 @@ export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filt
 export const FOLD_FROM = 3
 
 export interface Folded {
-  head: InboxItem
-  members: InboxItem[]
+  head: Shown
+  members: Shown[]
   key: string
 }
 
 /**
  * One module's repeats in a section folded into one row, in the order of their first member: a
- * module with `FOLD_FROM` rows or more there is drawn as one row that opens to them.
+ * module with `FOLD_FROM` rows or more there is drawn as one row that opens to them. Never across
+ * projects: a folded row is one project's, so dismissing it is too.
  */
-export function fold(list: readonly InboxItem[], project?: number): Folded[] {
+export function fold(list: readonly Shown[]): Folded[] {
+  const groupOf = ({ item, project }: Shown) => `${project?.id ?? ''}\u0001${item.module}`
   /* An offer to take the person somewhere is its own row, never folded: its button is the point. */
   const count = new Map<string, number>()
-  for (const item of list) if (!item.go) count.set(item.module, (count.get(item.module) ?? 0) + 1)
+  for (const one of list) if (!one.item.go) count.set(groupOf(one), (count.get(groupOf(one)) ?? 0) + 1)
   const rows: Folded[] = []
   const at = new Map<string, Folded>()
-  for (const item of list) {
-    if (item.go || (count.get(item.module) ?? 0) < FOLD_FROM) {
-      rows.push({ head: item, members: [item], key: keyOf(item, project) })
+  for (const one of list) {
+    const group = groupOf(one)
+    if (one.item.go || (count.get(group) ?? 0) < FOLD_FROM) {
+      rows.push({ head: one, members: [one], key: keyOf(one.item, one.project?.id) })
       continue
     }
-    const there = at.get(item.module)
+    const there = at.get(group)
     if (there) {
-      there.members.push(item)
+      there.members.push(one)
       continue
     }
-    const row: Folded = { head: item, members: [item], key: `fold:${project ?? ''}\u0001${item.module}\u0001${item.state}` }
-    at.set(item.module, row)
+    const row: Folded = { head: one, members: [one], key: `fold:${group}\u0001${one.item.state}` }
+    at.set(group, row)
     rows.push(row)
   }
   return rows
@@ -200,29 +232,47 @@ export const STOP_TITLE = 'Stops showing this module’s items in your Inbox eve
 export const OLD_HOST =
   'This version of Kehikot keeps your Inbox in its own bar. Once Kehikot is updated, your Inbox shows here.'
 
+/** "Nothing needs you", and where: said for what the list shows and no wider. */
+export const nothingTitle = (where: Where): string =>
+  where === 'everywhere' ? 'Nothing needs you' : where === 'project' ? 'Nothing needs you in this project' : 'Nothing needs you on this kehikko'
+
+/** "2 need you in other projects": the way to All projects from a list that leaves them out. */
+export const elsewhereWords = (count: number): string => `${count} ${count === 1 ? 'needs' : 'need'} you in other projects`
+
 /** What a `next` with nothing to go to says. */
-export const NOTHING_NEEDS_YOU = 'Nothing needs you.'
+export const nothingNext = (where: Where, elsewhere: number): string => `${nothingTitle(where)}.${elsewhere ? ` ${elsewhereWords(elsewhere)}.` : ''}`
+
+/* ---- acts over many: always one project's, and said so where the list shows more ---- */
+
+/** The finished section's button: plain while every row of it is this project's. */
+export const seenAllWords = (finished: readonly Shown[]): string => (reachesOthers(finished) ? 'Mark this project’s as seen' : 'Mark finished as seen')
+/** Whether there is anything for it to mark: it reaches this project's rows only. */
+export const seenAllReaches = (finished: readonly Shown[]): boolean => finished.some((one) => one.project === undefined)
+/** Earlier is the log of one project, whatever the list shows. */
+export const earlierWords = (where: Where): string => (where === 'everywhere' ? 'Earlier in this project' : 'Earlier')
+export const forgetWords = (where: Where): string => (where === 'everywhere' ? 'Forget what is shown from this project' : 'Forget what is shown')
 
 /** Nothing to list: no section but Earlier has a row. */
 export const isNothing = (arranged: Arranged): boolean =>
-  arranged.needs.length + arranged.working.length + arranged.finished.length + arranged.project.length + arranged.elsewhere.length === 0
+  arranged.needs.length + arranged.working.length + arranged.finished.length + arranged.project.length === 0
 
-/** The line under "Nothing needs you": why the list is empty, by the filter and the scope. */
+/** The line under "Nothing needs you": why the list is empty, by the filter and the scope. `moreElsewhere`: this project has rows on other kehikot. */
 export function emptyWords({ filter, hiddenByFilter, moreElsewhere }: { filter: Filter; hiddenByFilter: boolean; moreElsewhere: boolean }): string {
   if (hiddenByFilter) return 'Only what needs you is shown. Other things are going on.'
-  if (moreElsewhere) return 'Nothing on this kehikko. Switch Where to Everywhere to see the others.'
-  return filter.where === 'here' ? 'Nothing on this kehikko right now.' : 'Nothing here right now.'
+  if (moreElsewhere) return 'Nothing on this kehikko. Switch Where to This project to see the others.'
+  if (filter.where === 'here') return 'Nothing on this kehikko right now.'
+  return filter.where === 'project' ? 'Nothing in this project right now.' : 'Nothing in any project right now.'
 }
 
 /* ---- counts, for the footer and a small container ---- */
 
 export interface Tally {
-  /** What needs the person in this project, as the filter's kehikko shows it. */
+  /** What needs the person, as far as the filter reaches. */
   needs: number
   working: number
   /** Finished and unseen. */
   finished: number
-  /** What needs the person in their other projects. */
+  /** What needs the person in projects the filter leaves out: none under All projects. */
   elsewhere: number
 }
 
@@ -232,18 +282,21 @@ export function tallyOf(arranged: Arranged): Tally {
     needs: arranged.needs.length + project.needs.length,
     working: arranged.working.length + project.working.length,
     finished: arranged.finished.length + project.finished.length,
-    elsewhere: arranged.elsewhere.reduce((sum, one) => sum + one.items.filter((item) => item.state === 'attention').length, 0),
+    elsewhere: arranged.elsewhere,
   }
 }
 
-/** "2 need you · 1 working · 1 in other projects", or "Nothing needs you" with what else is going on. */
+/**
+ * "2 need you · 1 working", or "Nothing needs you" with what else is going on; where the filter
+ * leaves other projects out, "… · 1 in other projects" — in full when nothing here needs the person.
+ */
 export function tallySaid(tally: Tally): string {
   const said: string[] = []
   if (tally.needs) said.push(`${tally.needs} ${tally.needs === 1 ? 'needs' : 'need'} you`)
+  else said.push(tally.elsewhere ? 'Nothing needs you here' : 'Nothing needs you')
   if (tally.working) said.push(`${tally.working} working`)
   if (tally.finished) said.push(`${tally.finished} finished`)
-  if (tally.elsewhere) said.push(`${tally.elsewhere} in other ${tally.elsewhere === 1 ? 'project' : 'projects'}`)
-  if (!tally.needs && !tally.elsewhere) said.unshift('Nothing needs you')
+  if (tally.elsewhere) said.push(tally.needs ? `${tally.elsewhere} in other projects` : elsewhereWords(tally.elsewhere))
   return said.join(' · ')
 }
 
@@ -258,19 +311,33 @@ export function findItem(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, key
   return null
 }
 
+/** What was last gone to with Next: the item's key and, when it was another project's, that project. */
+export interface Gone extends InboxKey {
+  project?: number
+}
+
+/** What needs the person, in the list's own order: Needs you, then the project group's. */
+const needing = (arranged: Arranged): Shown[] => [...arranged.needs, ...arranged.project.filter(({ item }) => item.state === 'attention')]
+
 /**
- * What a small container shows on its one line: what Next would go to, else the most pressing thing
- * the filter shows — needs you, then working, then finished, then another project's.
+ * What Next goes to: the first of what the list says needs the person or, pressed again, the one
+ * after the last it went to, wrapping. Going to another project's item opens that project, where
+ * the same item is this project's: then it is found by its key alone.
  */
-export function topOf(read: Pick<InboxReadResult, 'items' | 'elsewhere' | 'next'>, arranged: Arranged): Shown | null {
-  if (read.next) {
-    const next = findItem(read, read.next)
-    if (next) return next
-  }
-  const first = arranged.needs[0] ?? arranged.project.find((one) => one.state === 'attention') ?? arranged.working[0] ?? arranged.finished[0] ?? arranged.project[0]
-  if (first) return { item: first }
-  const other = arranged.elsewhere[0]
-  return other?.items[0] ? { item: other.items[0], project: other.project } : null
+export function nextUp(arranged: Arranged, last: Gone | null): Shown | null {
+  const list = needing(arranged)
+  const same = ({ item }: Shown) => item.module === last?.module && item.id === last.id
+  const exact = list.findIndex((one) => same(one) && one.project?.id === last?.project)
+  const at = exact >= 0 ? exact : list.findIndex(same)
+  return list[(at + 1) % list.length] ?? null
+}
+
+/**
+ * What a small container shows on its one line: what Next would go to, else the first thing the
+ * list shows — working, then finished.
+ */
+export function topOf(arranged: Arranged, last: Gone | null = null): Shown | null {
+  return nextUp(arranged, last) ?? arranged.working[0] ?? arranged.finished[0] ?? arranged.project[0] ?? null
 }
 
 /** A container this short or shorter, in CSS pixels, shows only the count and the top item. */
