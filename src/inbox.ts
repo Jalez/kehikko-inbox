@@ -199,21 +199,49 @@ export function fold(list: readonly Shown[]): Folded[] {
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
 
-/** "just now", "3 min ago", "2 h ago", "yesterday", "5 d ago". */
-export function ageWords(now: number, at: number): string {
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const two = (n: number) => String(n).padStart(2, '0')
+
+/** A row's time, short: "now", "3 min", "14:05" today, "Tue" in the last week, "24 Nov" before that. */
+export function shortTime(now: number, at: number): string {
   const ms = Math.max(0, now - at)
-  if (ms < MINUTE) return 'just now'
-  if (ms < HOUR) return `${Math.floor(ms / MINUTE)} min ago`
-  if (ms < DAY) return `${Math.floor(ms / HOUR)} h ago`
-  if (ms < 2 * DAY) return 'yesterday'
-  return `${Math.floor(ms / DAY)} d ago`
+  if (ms < MINUTE) return 'now'
+  if (ms < HOUR) return `${Math.floor(ms / MINUTE)} min`
+  if (exactTime(at) === '') return ''
+  const then = new Date(at)
+  const today = new Date(now)
+  if (then.toDateString() === today.toDateString()) return `${two(then.getHours())}:${two(then.getMinutes())}`
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6).getTime()
+  if (at >= midnight) return WEEKDAYS[then.getDay()]!
+  const day = `${then.getDate()} ${MONTHS[then.getMonth()]}`
+  return then.getFullYear() === today.getFullYear() ? day : `${day} ${then.getFullYear()}`
 }
 
-/** A row's place: the host's words for it, and, for another project's item, that project first. */
-export function placeSaid(item: Pick<InboxItem, 'where'>, project?: { name: string }): string {
-  if (!project) return item.where
+/** The exact time, for a row's hover and its open body: "Tue 24 Nov 2026, 14:05"; empty for a number that is no date. */
+export function exactTime(at: number): string {
+  const then = new Date(at)
+  if (Number.isNaN(then.getTime())) return ''
+  return `${WEEKDAYS[then.getDay()]} ${then.getDate()} ${MONTHS[then.getMonth()]} ${then.getFullYear()}, ${two(then.getHours())}:${two(then.getMinutes())}`
+}
+
+/** A row's message: the declared event's words when there are some, and the label. */
+export const messageSaid = (item: Pick<InboxItem, 'says' | 'label' | 'go'>): string => (item.says && !item.go ? `${item.says}: ${item.label}` : item.label)
+
+/** The letter that stands for a module where its name does not fit: the first of its by-line. */
+export const initialOf = (by: string): string => (by.trim()[0] ?? '?').toUpperCase()
+
+/** What was typed under an item's question is kept by the question itself: never sent to another one. */
+export const draftKey = (item: Pick<InboxItem, 'module' | 'id' | 'question'>): string => `${item.module}\u0001${item.id}\u0001${item.question?.text ?? ''}`
+
+/**
+ * A row's place: the host's words for it, and, for another project's item, that project first and
+ * once. `mine` is the open project's name: an item about the whole of it, whose place the host says
+ * with that very name, names no project on a row of that project.
+ */
+export function placeSaid(item: Pick<InboxItem, 'where'>, project?: { name: string }, mine?: string | null): string {
+  if (!project) return mine && item.where === mine ? '' : item.where
   if (!item.where || item.where === project.name) return project.name
   return `${project.name} · ${item.where}`
 }
@@ -362,9 +390,6 @@ export interface AdoptOffer {
   /** Why the agent cannot help yet, in a line under the presses, when that is known. */
   hint?: string | null
 }
-
-/** How many adoptable items the page asks the host about at once, so a sure suggestion is one press. */
-export const ADOPT_READ_FIRST = 3
 
 export const UNTRACK_WORDS = "Don't track this"
 export const UNDO_WORDS = 'Undo'

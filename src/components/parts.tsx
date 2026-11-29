@@ -1,30 +1,36 @@
-import { BellOff, ChevronDown, ChevronRight, X } from 'lucide-react'
-import { useState } from 'react'
+import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, OctagonAlert, X } from 'lucide-react'
+import { useId, useState } from 'react'
 
 import { LIMITS, type InboxAdoptionResult, type InboxItem } from 'kehikot-module-protocol'
 import { Badge, Button, Textarea, cn } from 'kehikot-module-protocol/client/ui'
 
-import { STATE_WORDS, UNDO_WORDS, UNTRACK_WORDS, adoptOffer, type AdoptPress } from '../inbox.ts'
+import { STATE_WORDS, UNDO_WORDS, UNTRACK_WORDS, adoptOffer, initialOf, type AdoptPress } from '../inbox.ts'
 import { NativeSelect, NativeSelectOption } from './ui/native-select'
 
 /**
  * The pieces of the Inbox's list. Every string here is the host's or a module's TEXT: drawn as
- * text, never as markup or a link, and no URL in one is ever opened. Never colour alone: every dot
- * stands beside its state in words.
+ * text, never as markup or a link, and no URL in one is ever opened. Never colour alone: every state
+ * has its own shape and says itself in words.
  */
 
 /** The attention colour, the same the host bar's count uses, so the bar and the module read as one thing. */
 export const ATTENTION = 'text-amber-600 dark:text-amber-400'
 
 const LOOK: Record<InboxItem['state'], string> = {
-  attention: 'bg-amber-500 dark:bg-amber-400',
-  done: 'bg-emerald-500 dark:bg-emerald-400',
-  working:
-    'bg-neutral-500 dark:bg-neutral-400 motion-safe:animate-pulse motion-reduce:bg-transparent motion-reduce:ring-[1.5px] motion-reduce:ring-inset motion-reduce:ring-neutral-500',
+  attention: ATTENTION,
+  done: 'text-emerald-600 dark:text-emerald-400',
+  working: 'text-neutral-500 dark:text-neutral-400 motion-safe:animate-spin motion-safe:[animation-duration:3s]',
 }
+const MARK = { attention: CircleAlert, done: CircleCheck, working: LoaderCircle } as const
 
-export function Dot({ state }: { state: InboxItem['state'] }) {
-  return <span role="img" aria-label={STATE_WORDS[state]} data-dot={state} className={cn('inline-block size-1.5 shrink-0 rounded-full', LOOK[state])} />
+/** An item's state: a shape of its own for each, named in words; the colour only repeats it. */
+export function Mark({ state, said, urgent = false }: { state: InboxItem['state']; said?: string; urgent?: boolean }) {
+  const Icon = urgent && state === 'attention' ? OctagonAlert : MARK[state]
+  return (
+    <span role="img" aria-label={`${said ?? STATE_WORDS[state]}${urgent ? ', urgent' : ''}`} data-mark={state} className="inline-flex shrink-0">
+      <Icon className={cn('size-3', LOOK[state])} aria-hidden />
+    </span>
+  )
 }
 
 /** A closed thing's mark: a hollow ring, with what became of it as its name. */
@@ -50,123 +56,171 @@ export function SectionHeading({ children, count, after }: { children: string; c
   )
 }
 
+/** One act of a row: on hover and focus as an icon, and in words in the open body. */
+export interface RowAct {
+  label: string
+  title: string
+  words: string
+  icon: 'dismiss' | 'mute'
+  run(): void
+}
+
 export interface RowProps {
   /** `data-key`: the item's identity on the page, for the highlight and the scroll. */
   rowKey: string
-  dot: React.ReactNode
+  mark: React.ReactNode
   by: string
+  /** The state in words, said in the tooltip and the open body. */
   state: string
+  /** The message, on one line here and whole in the body. */
   label: string
   detail?: string
   place: string
-  age: string
+  /** When, short; and exactly. */
+  at: { short: string; exact: string; iso: string }
   urgent?: boolean
   /** A folded row's member count; pressing it opens and closes the members. */
   count?: number
-  expanded?: boolean
+  /** Whether the body (or a folded row's members) is open. */
+  open: boolean
+  onToggle(open: boolean): void
   highlighted?: boolean
   dim?: boolean
+  /** The row's primary press: go there. Without one a press opens the body. */
   onPress?: () => void
   pressTitle?: string
-  action?: { label: string; title: string; run(): void }
-  mute?: { label: string; title: string; run(): void }
-  /** An item whose primary action is to go to its place (an agent's offer): a primary button beside dismiss. */
+  acts?: readonly RowAct[]
+  /** An item whose primary action is to go to its place (an agent's offer): a primary button. */
   go?: { label: string; title: string; run(): void }
+  /** An unanswered question: "Answer" on the row opens the body. */
+  asks?: boolean
+  /** The question below is this very message: the body says it once. */
+  asksLabel?: boolean
   children?: React.ReactNode
 }
 
-/** One row: WHO says it before what, the label, the place and the age; pressing it goes there. */
-export function Row({ rowKey, dot, by, state, label, detail, place, age, urgent, count, expanded, highlighted, dim, onPress, pressTitle, action, mute, go, children }: RowProps) {
-  const body = (
-    <>
-      <span className="flex min-w-0 items-center gap-1.5 text-[11px]">
-        <span className="flex shrink-0">{dot}</span>
-        <span className="text-muted-foreground min-w-0 truncate" data-byline="">
-          <span className="text-foreground/80">{by}</span>
-          {/* One separator, seen and read alike: a hidden " · " beside a read-only ", " copied as "Tracker · , needs you". */}
-          <span> · </span>
-          {state}
-        </span>
-        {urgent ? <Urgent /> : null}
-        <span className="text-muted-foreground/80 ml-auto shrink-0 whitespace-nowrap tabular-nums">{age}</span>
-      </span>
-      <span className="mt-0.5 flex min-w-0 items-center gap-1 pl-3 text-xs">
-        <span className="min-w-0 truncate" data-label="">
-          {label}
-        </span>
-        {count && count > 1 ? (
-          <span className="bg-muted text-muted-foreground inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[10px] tabular-nums">
-            {expanded ? <ChevronDown className="size-2.5" /> : <ChevronRight className="size-2.5" />}
-            {count}
-          </span>
-        ) : null}
-      </span>
-      {place ? <span className="text-muted-foreground/80 mt-px truncate pl-3 text-[11px]">{place}</span> : null}
-    </>
-  )
+const ACT_ICON = { dismiss: X, mute: BellOff } as const
+
+/**
+ * One item, one line: its state's mark, the place, who says it, the message cut to the width that is
+ * left, and when. Pressing the line goes there; the chevron (and Right, Left) opens the whole of it
+ * below. As the container narrows the place gives way to the message, and the name to its letter.
+ */
+export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, asksLabel, children }: RowProps) {
+  const body = useId()
+  const folds = count !== undefined && count > 1
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    event.preventDefault()
+    onToggle(event.key === 'ArrowRight')
+  }
   return (
     <li
       data-key={rowKey}
       data-highlighted={highlighted ? '' : undefined}
-      className={cn(
-        'group/row hover:bg-accent/60 flex flex-wrap items-start gap-1 rounded-sm px-1.5 py-1',
-        dim && 'opacity-80',
-        highlighted && 'bg-amber-500/10 ring-1 ring-amber-500/50',
-      )}
+      className={cn('group/row hover:bg-accent/60 rounded-sm', dim && 'opacity-80', highlighted && 'bg-amber-500/10 ring-1 ring-amber-500/50')}
     >
-      {onPress ? (
+      <div className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-xs" data-line="" onKeyDown={onKeyDown}>
+        <div className="relative flex h-full min-w-0 flex-1 items-center">
+          <button
+            type="button"
+            onClick={onPress ?? (() => onToggle(!open))}
+            title={pressTitle ?? [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, place].filter(Boolean).join('\n')}
+            className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px]"
+          >
+            {mark}
+            {place ? (
+              <span className="text-muted-foreground max-w-[30%] min-w-6 shrink-[4] truncate" data-place="">
+                {place}
+              </span>
+            ) : null}
+            <span className="text-foreground/80 flex shrink-0 items-center gap-1" data-by="">
+              <span aria-hidden className="bg-muted flex size-3.5 items-center justify-center rounded-sm text-[9px] font-medium">
+                {initialOf(by)}
+              </span>
+              <span className="sr-only max-w-24 truncate @min-[26rem]/container:not-sr-only @min-[26rem]/container:max-w-24 @min-[26rem]/container:truncate">{by}</span>
+            </span>
+            {urgent ? (
+              <span className="hidden shrink-0 @min-[26rem]/container:inline-flex">
+                <Urgent />
+              </span>
+            ) : null}
+            <span className="min-w-8 flex-1 truncate" data-label="">
+              {label}
+            </span>
+            {folds ? <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-1.5 text-[10px] tabular-nums">{count}</span> : null}
+          </button>
+          {acts.length ? (
+            <span className="bg-accent pointer-events-none absolute inset-y-0.5 right-0 flex items-center rounded-sm opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100">
+              {acts.map((one) => {
+                const Icon = ACT_ICON[one.icon]
+                return (
+                  <Button key={one.label} variant="ghost" size="icon" onClick={one.run} aria-label={one.label} title={one.title} data-act={one.icon} className="text-muted-foreground size-5">
+                    <Icon className="size-3" />
+                  </Button>
+                )
+              })}
+            </span>
+          ) : null}
+        </div>
+        {go ? (
+          <Button type="button" size="sm" onClick={go.run} title={go.title} data-go="" className="hidden h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px] @min-[24rem]/container:inline-flex">
+            {go.label}
+          </Button>
+        ) : null}
+        {asks && !open ? (
+          <Button type="button" size="sm" variant="outline" data-answer="" aria-label={`Answer ${label}`} onClick={() => onToggle(true)} className="hidden h-5 shrink-0 px-1.5 text-[11px] @min-[20rem]/container:inline-flex">
+            Answer
+          </Button>
+        ) : null}
+        <time dateTime={at.iso} title={at.exact} className="text-muted-foreground/80 shrink-0 text-[11px] whitespace-nowrap tabular-nums">
+          {at.short}
+        </time>
         <button
           type="button"
-          onClick={onPress}
-          title={pressTitle ?? detail}
-          aria-expanded={count && count > 1 ? expanded : undefined}
-          className="focus-visible:ring-ring/50 flex min-w-0 flex-1 cursor-pointer flex-col items-stretch rounded-sm text-left outline-none focus-visible:ring-[3px]"
+          aria-expanded={open}
+          aria-controls={open && !folds ? body : undefined}
+          aria-label={folds ? `${open ? 'Fold' : 'Show all'} ${count} from ${by}` : `${open ? 'Less of' : 'More of'} ${label}`}
+          data-expand=""
+          onClick={() => onToggle(!open)}
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 shrink-0 rounded-sm outline-none focus-visible:ring-[3px]"
         >
-          {body}
+          {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         </button>
-      ) : (
-        <div title={detail} className="flex min-w-0 flex-1 flex-col items-stretch">
-          {body}
+      </div>
+      {open && !folds ? (
+        <div id={body} data-body="" className="flex min-w-0 flex-col gap-1 px-1.5 pb-1.5 pl-6 text-xs">
+          {asksLabel ? null : (
+            <p data-full="" className="max-h-48 overflow-y-auto break-words whitespace-pre-wrap">
+              {label}
+            </p>
+          )}
+          {detail ? <p className="text-muted-foreground break-words whitespace-pre-wrap">{detail}</p> : null}
+          <p className="text-muted-foreground text-[11px]" data-byline="">
+            {[`${by} · ${state}${urgent ? ', urgent' : ''}`, place, at.exact].filter(Boolean).join(' · ')}
+          </p>
+          {children}
+          {go || onPress || acts.length ? (
+            <div className="flex flex-wrap gap-1" data-acts="">
+              {go ? (
+                <Button type="button" size="sm" title={go.title} onClick={go.run} className="h-6 max-w-full truncate px-2 text-[11px]">
+                  {go.label}
+                </Button>
+              ) : onPress ? (
+                <Button type="button" size="sm" variant="outline" onClick={onPress} className="h-6 px-2 text-[11px]">
+                  Go there
+                </Button>
+              ) : null}
+              {acts.map((one) => (
+                <Button key={one.label} type="button" size="sm" variant="ghost" title={one.title} onClick={one.run} className="h-6 max-w-full truncate px-2 text-[11px]">
+                  {one.words}
+                </Button>
+              ))}
+            </div>
+          ) : null}
         </div>
-      )}
-      {mute ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={mute.run}
-          aria-label={mute.label}
-          title={mute.title}
-          data-mute=""
-          className="text-muted-foreground mt-0.5 size-5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
-        >
-          <BellOff className="size-3" />
-        </Button>
       ) : null}
-      {go ? (
-        <Button
-          type="button"
-          size="sm"
-          onClick={go.run}
-          title={go.title}
-          data-go=""
-          className="mt-0.5 h-6 max-w-40 shrink-0 truncate px-2 text-[11px]"
-        >
-          {go.label}
-        </Button>
-      ) : null}
-      {action ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={action.run}
-          aria-label={action.label}
-          title={action.title}
-          className="text-muted-foreground mt-0.5 size-5 opacity-60 group-hover/row:opacity-100 focus-visible:opacity-100"
-        >
-          <X className="size-3" />
-        </Button>
-      ) : null}
-      {children}
     </li>
   )
 }
@@ -180,8 +234,23 @@ export type Answered = { ok: true } | { ok: false; why: string }
  * reply field; once answered, "Answered: …" and no controls. `onAnswer` is called straight from the
  * press, which is what a host holds an answer to.
  */
-export function Question({ question, onAnswer }: { question: NonNullable<InboxItem['question']>; onAnswer(said: Said): Promise<Answered> }) {
-  const [text, setText] = useState('')
+export function Question({
+  question,
+  draft = '',
+  onDraft = () => {},
+  onAnswer,
+}: {
+  question: NonNullable<InboxItem['question']>
+  /** What was typed here before and not sent: kept by the page while this is closed, read again or moved. */
+  draft?: string
+  onDraft?: (text: string) => void
+  onAnswer(said: Said): Promise<Answered>
+}) {
+  const [text, setTyped] = useState(draft)
+  const setText = (next: string) => {
+    setTyped(next)
+    onDraft(next)
+  }
   const [sending, setSending] = useState(false)
   const [why, setWhy] = useState<string | null>(null)
 
@@ -201,7 +270,7 @@ export function Question({ question, onAnswer }: { question: NonNullable<InboxIt
   }
 
   return (
-    <div data-question="" className="flex min-w-0 basis-full flex-col gap-1 pl-4">
+    <div data-question="" className="flex min-w-0 flex-col gap-1">
       <p data-question-text="" className="max-h-48 overflow-y-auto text-xs leading-snug break-words whitespace-pre-wrap">
         {question.text}
       </p>
@@ -306,7 +375,7 @@ export function AdoptBar({
     }
   }
   return (
-    <div className="flex w-full flex-col gap-1 pl-3" data-adopt="">
+    <div className="flex w-full flex-col gap-1" data-adopt="">
       {item.after?.said ? (
         <div className="text-muted-foreground flex items-center gap-1.5 text-[11px]" data-after="">
           <span className="min-w-0 truncate">{item.after.said}</span>

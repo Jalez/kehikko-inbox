@@ -58,7 +58,7 @@ export const MANIFEST: Manifest = manifestSchema.parse({
         title: 'Reading it',
         points: [
           'Needs you comes first, across all your projects, urgent before the longest waiting; then Working and Finished.',
-          'Each row says who said it, then what, where and how long ago. One from another project names that project first.',
+          'Each item is one row: its state, where, who, what and when. One from another project names that project first. The arrow, or Right on the keyboard, opens all of it.',
           'Earlier holds what closed. Open it to see the log, and forget what you no longer want there.',
         ],
       },
@@ -66,7 +66,7 @@ export const MANIFEST: Manifest = manifestSchema.parse({
         title: 'Acting on it',
         points: [
           'Press a row to go to where it happened.',
-          'Answer a question with one of its choices, or type your own reply.',
+          'Answer on a row opens its question: press one of its choices, or type your own reply.',
           'The X dismisses a row; it comes back only if it changes.',
           'Next in the footer goes to the next thing that needs you, as Alt+Shift+N does.',
         ],

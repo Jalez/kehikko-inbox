@@ -43,8 +43,13 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
   project names that project first. Earlier and every act over many are this project's alone, and say
   so when other projects are listed: the protocol's scopes `here` and `everywhere` are both inside one
   project.
-- Each row says WHO before what (`<by> · <state>`), then the label, the place and the age. Urgent
-  is said in words. A dot always stands beside its state in words: never colour alone. Attention
+- Every item is ONE row: a mark whose shape is its state (named in words), the place (another project's
+  name first, once; never the open project's), a letter and the name of who says it, the message cut to
+  the width left, and a short time (the exact one on hover). As the container narrows the name goes
+  first, the letter stays, and the place gives way to the message. Pressing the row goes there; the
+  chevron, or Right and Left, opens and closes its body: the whole text, the question, every act in
+  words. One body is open at a time; Next opens the row it goes to. A draft reply is kept by its
+  question while the page lives. Urgent has its own shape, and its word where it fits: never colour alone. Attention
   is amber, the same as the host bar's count.
 - Every string is text: never rendered as markup or a link, and no URL in one is ever opened.
 - **Header** (`kehikot.header`): Show — Everything / Needs you only; Where — All projects
