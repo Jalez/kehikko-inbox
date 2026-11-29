@@ -124,16 +124,19 @@ const ACT_ICON = { dismiss: X, mute: BellOff } as const
  * Where an item is, on its row: its kehikko and its space's ancestors are whole or not there
  * (`fit.ts`), and the space is cut only when it is too long by itself. Another project's name is cut
  * to make room and never goes: at the narrowest it is the one that stays, so the row is not taken for
- * one of this project's. Whole in the row's tooltip and its body.
+ * one of this project's. `tight` on a quiet row: it, and not the message, makes the room for the mark.
+ * Whole in the row's tooltip and its body.
  */
-function PlaceOf({ place: { project, above, leaf, kehikko } }: { place: Place }) {
+function PlaceOf({ place: { project, above, leaf, kehikko }, tight = false }: { place: Place; tight?: boolean }) {
   if (!project && !leaf) return null
   const beside = project && leaf
   return (
     <span
       className={cn(
         'text-muted-foreground flex min-w-6 shrink-[4] overflow-hidden whitespace-pre',
-        beside ? 'group-data-[drop~=above]/line:max-w-[38%]' : 'group-data-[drop~=above]/line:max-w-[30%]',
+        beside
+          ? tight ? 'group-data-[drop~=above]/line:max-w-[30%]' : 'group-data-[drop~=above]/line:max-w-[38%]'
+          : tight ? 'group-data-[drop~=above]/line:max-w-[20%]' : 'group-data-[drop~=above]/line:max-w-[30%]',
       )}
       data-place=""
     >
@@ -195,7 +198,7 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
             className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px]"
           >
             {mark}
-            <PlaceOf place={place} />
+            <PlaceOf place={place} tight={Boolean(quiet)} />
             <span className="text-foreground/80 flex shrink-0 items-center gap-1" data-by="">
               <ModuleIcon icon={icon} by={by} />
               <span className="max-w-24 truncate group-data-[drop~=name]/line:sr-only">{by}</span>

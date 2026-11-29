@@ -142,6 +142,13 @@ describe('a quiet row', () => {
     expect(within(await rowOf('ask')).getByRole('img', { name: 'not running, may be out of date' })).toBeTruthy()
   })
 
+  test('its place, not its message, makes the room for the mark', async () => {
+    show(readOf({ items: [quiet({ id: 'q', here: false }), item({ id: 'l', here: false })], elsewhere: [{ project: OTHER, items: [quiet({ id: 'oq' }), item({ id: 'o' })] }] }))
+    const limits = [] as string[]
+    for (const id of ['l', 'q', 'o', 'oq']) limits.push((await rowOf(`item ${id}`)).querySelector('[data-place]')!.className.match(/max-w-\[(\d+%)\]/)![1]!)
+    expect(limits).toEqual(['30%', '20%', '38%', '30%'])
+  })
+
   test('its mark is a shape of its own, no state’s', async () => {
     show(readOf({ items: [quiet({ id: 'a' }), item({ id: 'w', state: 'working' }), item({ id: 'd', state: 'done' })] }))
     await rowOf('item a')
