@@ -114,7 +114,13 @@ function show(read: InboxReadResult, { rows = [] as Partial<InboxLogRow>[], heig
   const api = inboxApi(request as never)
   const view = (signal: Signal | null) => <Screen host={host} api={api} filter={DEFAULT_FILTER} signal={signal} box={{ height }} now={clock} />
   const drawn = render(view(null))
-  return { asked, now, signal: (signal: Signal) => act(() => drawn.rerender(view(signal))), acts: () => asked.filter(({ method }) => !['inbox.read', 'inbox.log'].includes(method)) }
+  return {
+    asked,
+    now,
+    /** The host says `changed`; done once what was read again is drawn. */
+    reread: (n: number) => act(async () => drawn.rerender(view({ kind: 'changed', next: null, n }))),
+    acts: () => asked.filter(({ method }) => !['inbox.read', 'inbox.log'].includes(method)),
+  }
 }
 const clock = () => NOW
 const rowOf = async (label: string) => (await screen.findByText(label, { selector: '[data-label]' })).closest('li')!
@@ -263,13 +269,16 @@ describe('Earlier', () => {
 
 test('changed with the same revision is read again and drawn: an item gone quiet, and heard again', async () => {
   const at = show(readOf({ rev: 4, items: [item({ id: 'a', label: 'ask' })] }))
-  expect((await rowOf('ask')).querySelector('[data-quiet]')).toBeNull()
+  await rowOf('ask')
+  /* Counted, not the element itself: a failed expect of one prints all of the document, which takes seconds. */
+  const said = () => screen.queryAllByRole('img', { name: SAID }).length
+  expect(said()).toBe(0)
   at.now.read = readOf({ rev: 4, items: [quiet({ id: 'a', label: 'ask' })] })
-  at.signal({ kind: 'changed', next: null, n: 1 })
-  expect(await screen.findByRole('img', { name: SAID })).toBeTruthy()
+  await at.reread(1)
+  expect(said()).toBe(1)
   at.now.read = readOf({ rev: 4, items: [item({ id: 'a', label: 'ask' })] })
-  at.signal({ kind: 'changed', next: null, n: 2 })
-  await waitFor(() => expect(screen.queryByRole('img', { name: SAID })).toBeNull())
+  await at.reread(2)
+  expect(said()).toBe(0)
   expect(at.asked.map(({ method }) => method)).toEqual(['inbox.read', 'inbox.read', 'inbox.read'])
 })
 
@@ -282,8 +291,8 @@ test('an item gone quiet makes no sound, no pop-up and no act', async () => {
     const at = show(readOf({ items: [item({ id: 'a' })] }))
     await rowOf('item a')
     at.now.read = readOf({ items: [quiet({ id: 'a' })] })
-    at.signal({ kind: 'changed', next: null, n: 1 })
-    await screen.findByRole('img', { name: SAID })
+    await at.reread(1)
+    expect(screen.queryAllByRole('img', { name: SAID })).toHaveLength(1)
     expect([play.mock.calls.length, popup.mock.calls.length, at.acts().length, document.querySelectorAll('[role=status],[role=alert]').length]).toEqual([0, 0, 0, 0])
   } finally {
     Object.assign(globalThis, was)
