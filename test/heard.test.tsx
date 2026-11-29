@@ -140,6 +140,8 @@ describe('a quiet row', () => {
   test('without a time of it: that it may be out of date', async () => {
     show(readOf({ items: [item({ id: 'a', label: 'ask', quiet: true })] }))
     expect(within(await rowOf('ask')).getByRole('img', { name: 'not running, may be out of date' })).toBeTruthy()
+    await open('ask')
+    expect(body()!.querySelector('[data-fresh]')!.textContent).toBe('not running, may be out of date')
   })
 
   test('its place, not its message, makes the room for the mark', async () => {
@@ -186,7 +188,8 @@ describe('a quiet row', () => {
     fireEvent.click(within(fold).getByRole('button', { name: 'dismiss 3 from Claude' }))
     await waitFor(() => expect(acts()).toHaveLength(1))
     cleanup()
-    show(readOf({ items: [...left.slice(1), item({ id: '1', state: 'working' })] }))
+    /* An urgent quiet one is its head. */
+    show(readOf({ items: [quiet({ id: '3', state: 'working', priority: 'urgent' }), left[1]!, item({ id: '1', state: 'working' })] }))
     const mixed = (await screen.findByRole('button', { name: 'Show all 3 from Claude' })).closest('li')!
     expect(mixed.querySelector('[data-quiet]')).toBeNull()
     expect(mixed.querySelector('[data-mark] svg')!.getAttribute('class')).toContain('animate-spin')
