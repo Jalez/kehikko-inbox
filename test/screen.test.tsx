@@ -71,7 +71,7 @@ describe('the list', () => {
     const { ready, asked } = show(readOf({ items: [item({ id: 'q', by: 'Claude', label: 'Which branch?', priority: 'urgent' }), item({ id: 'w', by: 'Queue', state: 'working', label: 'bun test' })] }))
     const needs = await screen.findByRole('region', { name: 'needs you' })
     expect(needs.querySelector('[data-by]')?.textContent).toContain('Claude')
-    expect(within(needs).getByRole('img', { name: 'needs you' })).toBeTruthy()
+    expect(within(needs).getByRole('img', { name: 'needs you, urgent' })).toBeTruthy()
     expect(needs.textContent).toContain('urgent')
     expect(needs.textContent).toContain('Which branch?')
     expect(needs.textContent).toContain('part 1 · Wide · Auth')
@@ -539,6 +539,21 @@ describe('one row an item', () => {
     expect(acts(asked)).toEqual([])
     fireEvent.click(lineOf('first'))
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
+  })
+
+  test('a question that is the message is said once in the body', async () => {
+    show(readOf({ items: [asking({ label: 'Merge it?' })] }))
+    await expand('Merge it?')
+    expect(bodies()[0]!.textContent!.split('Merge it?')).toHaveLength(2)
+    expect(bodies()[0]!.querySelector('[data-full]')).toBeNull()
+  })
+
+  test('urgent has its own shape beside its word, for a width with no room for the word', async () => {
+    show(readOf({ items: [item({ id: 'a', priority: 'urgent' }), item({ id: 'b' })] }))
+    await screen.findByText('item a')
+    const [urgent, plain] = [...document.querySelectorAll('[data-mark]')].map((one) => one.innerHTML)
+    expect(urgent).not.toBe(plain)
+    expect(document.querySelector('li[data-key]')!.textContent).toContain('urgent')
   })
 
   test('Right opens and Left closes, and neither goes anywhere', async () => {

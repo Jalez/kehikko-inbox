@@ -514,7 +514,7 @@ function List({
       <Row
         key={`${member ? 'member:' : ''}${key}`}
         rowKey={key}
-        mark={<Mark state={item.state} said={item.go ? stateSaid(item) : undefined} />}
+        mark={<Mark state={item.state} said={item.go ? stateSaid(item) : undefined} urgent={item.priority === 'urgent'} />}
         by={item.by}
         state={stateSaid(item)}
         label={messageSaid(item)}
@@ -527,6 +527,7 @@ function List({
         onToggle={(on) => onRow(on ? key : null)}
         onPress={() => onOpen(item, project?.id)}
         asks={item.question !== undefined && item.question.answered === null}
+        asksLabel={item.question?.text === item.label}
         {...(item.go ? { go: { label: goWords(item)!, title: goTitle(item, project), run: () => onOpen(item, project?.id) } } : {})}
         acts={[
           ...mute(item),
@@ -583,7 +584,7 @@ function List({
         <Row
           key={group.key}
           rowKey={group.key}
-          mark={<Mark state={head.state} />}
+          mark={<Mark state={head.state} urgent={group.members.some((one) => one.item.priority === 'urgent')} />}
           by={head.by}
           state={stateSaid({ state: head.state })}
           label={messageSaid(head)}

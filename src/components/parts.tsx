@@ -1,4 +1,4 @@
-import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react'
+import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, OctagonAlert, X } from 'lucide-react'
 import { useId, useState } from 'react'
 
 import { LIMITS, type InboxAdoptionResult, type InboxItem } from 'kehikot-module-protocol'
@@ -24,10 +24,10 @@ const LOOK: Record<InboxItem['state'], string> = {
 const MARK = { attention: CircleAlert, done: CircleCheck, working: LoaderCircle } as const
 
 /** An item's state: a shape of its own for each, named in words; the colour only repeats it. */
-export function Mark({ state, said }: { state: InboxItem['state']; said?: string }) {
-  const Icon = MARK[state]
+export function Mark({ state, said, urgent = false }: { state: InboxItem['state']; said?: string; urgent?: boolean }) {
+  const Icon = urgent && state === 'attention' ? OctagonAlert : MARK[state]
   return (
-    <span role="img" aria-label={said ?? STATE_WORDS[state]} data-mark={state} className="inline-flex shrink-0">
+    <span role="img" aria-label={`${said ?? STATE_WORDS[state]}${urgent ? ', urgent' : ''}`} data-mark={state} className="inline-flex shrink-0">
       <Icon className={cn('size-3', LOOK[state])} aria-hidden />
     </span>
   )
@@ -94,6 +94,8 @@ export interface RowProps {
   go?: { label: string; title: string; run(): void }
   /** An unanswered question: "Answer" on the row opens the body. */
   asks?: boolean
+  /** The question below is this very message: the body says it once. */
+  asksLabel?: boolean
   children?: React.ReactNode
 }
 
@@ -104,7 +106,7 @@ const ACT_ICON = { dismiss: X, mute: BellOff } as const
  * left, and when. Pressing the line goes there; the chevron (and Right, Left) opens the whole of it
  * below. As the container narrows the place gives way to the message, and the name to its letter.
  */
-export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, children }: RowProps) {
+export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, asksLabel, children }: RowProps) {
   const body = useId()
   const folds = count !== undefined && count > 1
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -124,7 +126,7 @@ export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent,
           <button
             type="button"
             onClick={onPress ?? (() => onToggle(!open))}
-            title={pressTitle ?? [`${by} · ${state}`, label, detail, place].filter(Boolean).join('\n')}
+            title={pressTitle ?? [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, place].filter(Boolean).join('\n')}
             className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px]"
           >
             {mark}
@@ -139,7 +141,11 @@ export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent,
               </span>
               <span className="sr-only max-w-24 truncate @min-[26rem]/container:not-sr-only @min-[26rem]/container:max-w-24 @min-[26rem]/container:truncate">{by}</span>
             </span>
-            {urgent ? <Urgent /> : null}
+            {urgent ? (
+              <span className="hidden shrink-0 @min-[26rem]/container:inline-flex">
+                <Urgent />
+              </span>
+            ) : null}
             <span className="min-w-8 flex-1 truncate" data-label="">
               {label}
             </span>
@@ -159,7 +165,7 @@ export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent,
           ) : null}
         </div>
         {go ? (
-          <Button type="button" size="sm" onClick={go.run} title={go.title} data-go="" className="hidden h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px] @min-[20rem]/container:inline-flex">
+          <Button type="button" size="sm" onClick={go.run} title={go.title} data-go="" className="hidden h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px] @min-[24rem]/container:inline-flex">
             {go.label}
           </Button>
         ) : null}
@@ -185,12 +191,14 @@ export function Row({ rowKey, mark, by, state, label, detail, place, at, urgent,
       </div>
       {open && !folds ? (
         <div id={body} data-body="" className="flex min-w-0 flex-col gap-1 px-1.5 pb-1.5 pl-6 text-xs">
-          <p data-full="" className="max-h-48 overflow-y-auto break-words whitespace-pre-wrap">
-            {label}
-          </p>
+          {asksLabel ? null : (
+            <p data-full="" className="max-h-48 overflow-y-auto break-words whitespace-pre-wrap">
+              {label}
+            </p>
+          )}
           {detail ? <p className="text-muted-foreground break-words whitespace-pre-wrap">{detail}</p> : null}
           <p className="text-muted-foreground text-[11px]" data-byline="">
-            {[`${by} · ${state}`, place, at.exact].filter(Boolean).join(' · ')}
+            {[`${by} · ${state}${urgent ? ', urgent' : ''}`, place, at.exact].filter(Boolean).join(' · ')}
           </p>
           {children}
           {go || onPress || acts.length ? (

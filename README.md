@@ -49,7 +49,7 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
   first, the letter stays, and the place gives way to the message. Pressing the row goes there; the
   chevron, or Right and Left, opens and closes its body: the whole text, the question, every act in
   words. One body is open at a time; Next opens the row it goes to. A draft reply is kept by its
-  question while the page lives. Urgent is said in words: never colour alone. Attention
+  question while the page lives. Urgent has its own shape, and its word where it fits: never colour alone. Attention
   is amber, the same as the host bar's count.
 - Every string is text: never rendered as markup or a link, and no URL in one is ever opened.
 - **Header** (`kehikot.header`): Show — Everything / Needs you only; Where — All projects
