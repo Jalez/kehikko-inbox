@@ -1,7 +1,7 @@
 import { BellOff, ChevronDown, ChevronRight, Inbox as InboxIcon } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 
-import type { InboxAdoptionResult, InboxItem, InboxKey, InboxLogResult, InboxReadResult, PressValue } from 'kehikot-module-protocol'
+import type { InboxAdoptionResult, InboxItem, InboxKey, InboxLogResult, InboxNextKey, InboxReadResult, PressValue } from 'kehikot-module-protocol'
 import { Cover, coverFor, useServerStanding } from 'kehikot-module-protocol/client/react'
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 'kehikot-module-protocol/client/ui'
 
@@ -34,7 +34,7 @@ import {
   nothingTitle,
   goTitle,
   goWords,
-  placeSaid,
+  placeOf,
   scopeOf,
   seenAllReaches,
   seenAllWords,
@@ -55,7 +55,7 @@ import { useKehikot, type Host } from '@/wire/use-kehikot'
 /** A `kehikot.inbox` the host sent, numbered so the same signal twice is two. */
 export interface Signal {
   kind: 'changed' | 'next'
-  next: InboxKey | null
+  next: InboxNextKey | null
   n: number
 }
 
@@ -83,7 +83,7 @@ export function App() {
     filterNow.current = got
     setFilter(got)
   }
-  const onInbox = ({ kind, next }: { kind: 'changed' | 'next'; next: InboxKey | null }) =>
+  const onInbox = ({ kind, next }: { kind: 'changed' | 'next'; next: InboxNextKey | null }) =>
     setSignal((was) => ({ kind, next, n: (was?.n ?? 0) + 1 }))
   const host = useKehikot({ onPress, onInbox })
   const api = useMemo(() => inboxApi(host.request), [host.request])
@@ -209,7 +209,7 @@ export function Screen({
   listNow.current = { arranged, next, where: filter.where }
 
   const goTo = useCallback(
-    ({ item, project }: Pick<Shown, 'project'> & { item: InboxKey }) => {
+    ({ item, project }: { item: InboxKey; project?: { id: number } }) => {
       setLast({ module: item.module, id: item.id, ...(project ? { project: project.id } : {}) })
       open(item, project?.id)
     },
@@ -218,9 +218,10 @@ export function Screen({
 
   /** The host's own Next: the item it named, or "Nothing needs you" as far as it looked. */
   const goNamed = useCallback(
-    (key: InboxKey | null) => {
+    (key: InboxNextKey | null) => {
       if (key) {
-        goTo((readNow.current && findItem(readNow.current, key)) ?? { item: key })
+        /* One not in what was read yet is still opened, in the project the host named. */
+        goTo((readNow.current && findItem(readNow.current, key)) ?? { item: key, ...(key.project === undefined ? {} : { project: { id: key.project } }) })
         return
       }
       /* A host whose Next keeps to this project says null while another project's thing waits. That
@@ -516,10 +517,11 @@ function List({
         rowKey={key}
         mark={<Mark state={item.state} said={item.go ? stateSaid(item) : undefined} urgent={item.priority === 'urgent'} />}
         by={item.by}
+        {...(item.icon ? { icon: item.icon } : {})}
         state={stateSaid(item)}
         label={messageSaid(item)}
         {...(item.detail ? { detail: item.detail } : {})}
-        place={placeSaid(item, project, mine)}
+        place={placeOf(item, project, mine)}
         at={timeOf(now, item.entered)}
         urgent={item.priority === 'urgent'}
         highlighted={highlight === key}
@@ -586,9 +588,10 @@ function List({
           rowKey={group.key}
           mark={<Mark state={head.state} urgent={group.members.some((one) => one.item.priority === 'urgent')} />}
           by={head.by}
+          {...(head.icon ? { icon: head.icon } : {})}
           state={stateSaid({ state: head.state })}
           label={messageSaid(head)}
-          place={placeSaid(head, project, mine)}
+          place={placeOf(head, project, mine)}
           at={timeOf(now, head.entered)}
           urgent={group.members.some((one) => one.item.priority === 'urgent')}
           count={group.members.length}
@@ -851,10 +854,11 @@ function Earlier({
                   rowKey={`seen:${keyOf(item)}`}
                   mark={<Ring label="finished, seen" />}
                   by={item.by}
+                  {...(item.icon ? { icon: item.icon } : {})}
                   state="finished, seen"
                   label={messageSaid(item)}
                   {...(item.detail ? { detail: item.detail } : {})}
-                  place={placeSaid(item, undefined, mine)}
+                  place={placeOf(item, undefined, mine)}
                   at={timeOf(now, item.entered)}
                   dim
                   open={openRow === `seen:${keyOf(item)}`}
@@ -875,7 +879,7 @@ function Earlier({
                     by={one.by}
                     state={one.what}
                     label={one.label}
-                    place={placeSaid(one, undefined, mine)}
+                    place={placeOf(one, undefined, mine)}
                     at={timeOf(now, one.at)}
                     urgent={one.priority === 'urgent'}
                     dim

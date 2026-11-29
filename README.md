@@ -44,9 +44,11 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
   so when other projects are listed: the protocol's scopes `here` and `everywhere` are both inside one
   project.
 - Every item is ONE row: a mark whose shape is its state (named in words), the place (another project's
-  name first, once; never the open project's), a letter and the name of who says it, the message cut to
+  name first, once; never the open project's), the icon (a letter without one) and the name of who says it, the message cut to
   the width left, and a short time (the exact one on hover). As the container narrows the name goes
-  first, the letter stays, and the place gives way to the message. Pressing the row goes there; the
+  first, the icon stays, and the place gives way to the message: the kehikko and the space's ancestors go
+  before the space itself, and another project's name stays. The place is the host's `place` (names, never
+  ids; `where` from a host before protocol 2.112.0), its kehikko said only when it is not this one. Pressing the row goes there; the
   chevron, or Right and Left, opens and closes its body: the whole text, the question, every act in
   words. One body is open at a time; Next opens the row it goes to. A draft reply is kept by its
   question while the page lives. Urgent has its own shape, and its word where it fits: never colour alone. Attention

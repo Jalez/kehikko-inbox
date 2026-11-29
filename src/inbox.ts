@@ -1,4 +1,4 @@
-import { INBOX_GO_LABEL, type InboxAdoptionResult, type InboxItem, type InboxKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
+import { INBOX_GO_LABEL, type InboxAdoptionResult, type InboxItem, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
 
 /**
  * The Inbox's rules, pure: which item goes in which section and in what order, what a row says,
@@ -235,19 +235,56 @@ export const initialOf = (by: string): string => (by.trim()[0] ?? '?').toUpperCa
 /** What was typed under an item's question is kept by the question itself: never sent to another one. */
 export const draftKey = (item: Pick<InboxItem, 'module' | 'id' | 'question'>): string => `${item.module}\u0001${item.id}\u0001${item.question?.text ?? ''}`
 
-/**
- * A row's place: the host's words for it, and, for another project's item, that project first and
- * once. `mine` is the open project's name: an item about the whole of it, whose place the host says
- * with that very name, names no project on a row of that project.
- */
-export function placeSaid(item: Pick<InboxItem, 'where'>, project?: { name: string }, mine?: string | null): string {
-  if (!project) return mine && item.where === mine ? '' : item.where
-  if (!item.where || item.where === project.name) return project.name
-  return `${project.name} · ${item.where}`
+/** Who says an item, its name alone: a host before 2.112.0 ends it with " says". */
+export const nameOf = (by: string): string => by.replace(/\s+says$/, '') || by
+
+/** A row's place in pieces, each empty when there is none: what a narrow row leaves out is `kehikko` and `above`, never `leaf`. */
+export interface Place {
+  /** The item's project, on a row of another than the open one. */
+  project: string
+  /** The spaces the leaf is in, root first. */
+  above: readonly string[]
+  /** The space itself; the kehikko when no space is named; the host's words when it says no pieces. */
+  leaf: string
+  /** The kehikko, where its name adds something. */
+  kehikko: string
 }
 
+const sameName = (a: string, b: string | null | undefined): boolean => a.trim().toLocaleLowerCase() === b?.trim().toLocaleLowerCase()
+
+/**
+ * A row's place: for another project's item that project first, then the path of its space by name
+ * (never an id) and its kehikko. The project is named once and the open one (`mine`) not at all: a
+ * root space or a kehikko called as the project is left out, and so is a kehikko called as one of the
+ * spaces, and the kehikko this page stands on (`here`). Without the pieces (a host before 2.112.0, a
+ * place it can only say in words, Earlier's rows), the host's words (`where`).
+ */
+export function placeOf(item: Pick<InboxItem, 'where'> & Partial<Pick<InboxItem, 'place' | 'here'>>, project?: { name: string }, mine?: string | null): Place {
+  const other = project?.name ?? ''
+  const own = project ? project.name : mine
+  const spaces = item.place?.space
+  const kehikko = item.place?.kehikko?.trim() ?? ''
+  if (!spaces && !kehikko) return { project: other, above: [], leaf: own && item.where === own ? '' : item.where, kehikko: '' }
+  const path = (spaces ?? []).map((step) => step.name.trim()).filter(Boolean)
+  if (path[0] !== undefined && sameName(path[0], own)) path.shift()
+  const adds = kehikko && !(item.here && !project) && !sameName(kehikko, own) && !path.some((name) => sameName(name, kehikko))
+  const leaf = path.pop()
+  if (leaf === undefined) return { project: other, above: [], leaf: adds ? kehikko : '', kehikko: '' }
+  return { project: other, above: path, leaf, kehikko: adds ? kehikko : '' }
+}
+
+/** What stands between a space and the one in it, as `spaceSaid` (protocol) has it, and between a place's other pieces. */
+export const IN = ' › '
+export const BESIDE = ' · '
+
+/** A place whole, in words: "Portal · Auth › Sign-in · Wide". */
+export const placeWords = ({ project, above, leaf, kehikko }: Place): string => [project, [...above, leaf].filter(Boolean).join(IN), kehikko].filter(Boolean).join(BESIDE)
+
+/** A row's place whole, in words. */
+export const placeSaid = (...of: Parameters<typeof placeOf>): string => placeWords(placeOf(...of))
+
 /** The go button's tooltip: where it takes the person, and that Go back returns them. */
-export function goTitle(item: Pick<InboxItem, 'where' | 'go'>, project?: { name: string }): string {
+export function goTitle(item: Pick<InboxItem, 'where' | 'go'> & Partial<Pick<InboxItem, 'place' | 'here'>>, project?: { name: string }): string {
   const where = placeSaid(item, project)
   return `${goWords(item) ?? INBOX_GO_LABEL}${where ? ` — ${where}` : ''}. Go back on the kehikko returns you.`
 }
@@ -328,11 +365,16 @@ export function tallySaid(tally: Tally): string {
   return said.join(' · ')
 }
 
-/** The item `next` names, with its project when it is another's; null when it is not in what was read. */
-export function findItem(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, key: InboxKey): Shown | null {
-  const here = read.items.find((one) => one.module === key.module && one.id === key.id)
+/**
+ * The item `next` names, with its project when it is another's; null when it is not in what was read.
+ * A key with its project (protocol 2.112.0) is that project's item and no other's: two projects may
+ * hold the same module and id. Without one, this project's, else the first project's that has it.
+ */
+export function findItem(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, key: InboxNextKey): Shown | null {
+  const here = key.project === undefined ? read.items.find((one) => one.module === key.module && one.id === key.id) : undefined
   if (here) return { item: here }
   for (const other of read.elsewhere) {
+    if (key.project !== undefined && other.project.id !== key.project) continue
     const there = other.items.find((one) => one.module === key.module && one.id === key.id)
     if (there) return { item: there, project: other.project }
   }
