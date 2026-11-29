@@ -59,19 +59,23 @@ export const goWords = (item: Pick<InboxItem, 'go'>): string | null => (item.go 
 
 const PRIORITY_RANK: Record<InboxItem['priority'], number> = { urgent: 0, normal: 1, low: 2 }
 
-/** Urgent first, then the longest waiting. */
-export function byPressing(a: InboxItem, b: InboxItem): number {
-  return (
-    PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
-    a.entered - b.entered ||
-    a.module.localeCompare(b.module) ||
-    a.id.localeCompare(b.id)
-  )
-}
+/**
+ * Urgent first, then what its module stands by now, then the longest waiting: 0 for two that press
+ * alike. A quiet item comes after the live ones of its own priority only, as the host orders it.
+ */
+const pressing = (a: InboxItem, b: InboxItem): number =>
+  PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || Number(a.quiet ?? false) - Number(b.quiet ?? false) || a.entered - b.entered
+
+const byKey = (a: InboxItem, b: InboxItem): number => a.module.localeCompare(b.module) || a.id.localeCompare(b.id)
+
+/** The most pressing first, and by key where two press alike. */
+export const byPressing = (a: InboxItem, b: InboxItem): number => pressing(a, b) || byKey(a, b)
 
 /** The newest first. */
-export const newestFirst = (a: InboxItem, b: InboxItem): number =>
-  b.entered - a.entered || a.module.localeCompare(b.module) || a.id.localeCompare(b.id)
+export const newestFirst = (a: InboxItem, b: InboxItem): number => b.entered - a.entered || byKey(a, b)
+
+/** Whether the person may put it away: anything but what is going on, and that too when its module is not running, as nothing else may end it. */
+export const isDismissable = (item: Pick<InboxItem, 'state' | 'quiet'>): boolean => item.state !== 'working' || item.quiet === true
 
 /** One item's identity on this page: its module and id, and its project when it is another's. */
 export const keyOf = (item: Pick<InboxItem, 'module' | 'id'>, project?: number): string =>
@@ -98,12 +102,13 @@ const perProject = (shown: readonly Shown[], order: (a: InboxItem, b: InboxItem)
 
 /**
  * The sections of items of any projects. **Needs you** is ONE list across them, by how pressing each
- * is and nothing else; Working and Finished go project by project, this one first.
+ * is, and this project's first where two press alike: the order the host's Next goes in. Working and
+ * Finished go project by project, this one first.
  */
 export function sectionsOf(shown: readonly Shown[]): Sections {
   const of = (state: InboxItem['state'], seen?: boolean) => shown.filter(({ item }) => item.state === state && (seen === undefined || item.seen === seen))
   return {
-    needs: of('attention').sort((a, b) => byPressing(a.item, b.item) || mineFirst(a, b)),
+    needs: of('attention').sort((a, b) => pressing(a.item, b.item) || mineFirst(a, b) || byKey(a.item, b.item) || (a.project?.id ?? 0) - (b.project?.id ?? 0)),
     working: perProject(of('working'), byPressing),
     finished: perProject(of('done', false), newestFirst),
     seen: perProject(of('done', true), newestFirst),
@@ -204,26 +209,54 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const two = (n: number) => String(n).padStart(2, '0')
 
-/** A row's time, short: "now", "3 min", "14:05" today, "Tue" in the last week, "24 Nov" before that. */
-export function shortTime(now: number, at: number): string {
-  const ms = Math.max(0, now - at)
-  if (ms < MINUTE) return 'now'
-  if (ms < HOUR) return `${Math.floor(ms / MINUTE)} min`
-  if (exactTime(at) === '') return ''
+/** The day of a time, empty for today: "Tue" in the last week, "24 Nov" before that. */
+function dayOf(now: number, at: number): string {
   const then = new Date(at)
   const today = new Date(now)
-  if (then.toDateString() === today.toDateString()) return `${two(then.getHours())}:${two(then.getMinutes())}`
+  if (then.toDateString() === today.toDateString()) return ''
   const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6).getTime()
   if (at >= midnight) return WEEKDAYS[then.getDay()]!
   const day = `${then.getDate()} ${MONTHS[then.getMonth()]}`
   return then.getFullYear() === today.getFullYear() ? day : `${day} ${then.getFullYear()}`
 }
 
+const clockOf = (then: Date): string => `${two(then.getHours())}:${two(then.getMinutes())}`
+
+/** A row's time, short: "now", "3 min", "14:05" today, "Tue" in the last week, "24 Nov" before that. */
+export function shortTime(now: number, at: number): string {
+  const ms = Math.max(0, now - at)
+  if (ms < MINUTE) return 'now'
+  if (ms < HOUR) return `${Math.floor(ms / MINUTE)} min`
+  if (exactTime(at) === '') return ''
+  return dayOf(now, at) || clockOf(new Date(at))
+}
+
+/* ---- how fresh an item is (protocol 2.113.0) ---- */
+
+/** What a quiet row says where it has no room for all of it. */
+export const QUIET_SHORT = 'not running'
+
+/** When an item's module last said it: "last heard 14:05", with its day when that is not today; null where the host does not say. */
+export function heardWords(item: Pick<InboxItem, 'heard'>, now: number): string | null {
+  if (item.heard === undefined || exactTime(item.heard) === '') return null
+  return `last heard ${[dayOf(now, item.heard), clockOf(new Date(item.heard))].filter(Boolean).join(' ')}`
+}
+
+/**
+ * What a quiet item says of itself, null for any other: its module is not running, so the item may be
+ * out of date. Never that its work ended: that is only the module's, or the person's, to say.
+ */
+export function quietWords(item: Pick<InboxItem, 'heard' | 'quiet'>, now: number): string | null {
+  if (!item.quiet) return null
+  const heard = heardWords(item, now)
+  return heard ? `${heard}, ${QUIET_SHORT}` : `${QUIET_SHORT}, may be out of date`
+}
+
 /** The exact time, for a row's hover and its open body: "Tue 24 Nov 2026, 14:05"; empty for a number that is no date. */
 export function exactTime(at: number): string {
   const then = new Date(at)
   if (Number.isNaN(then.getTime())) return ''
-  return `${WEEKDAYS[then.getDay()]} ${then.getDate()} ${MONTHS[then.getMonth()]} ${then.getFullYear()}, ${two(then.getHours())}:${two(then.getMinutes())}`
+  return `${WEEKDAYS[then.getDay()]} ${then.getDate()} ${MONTHS[then.getMonth()]} ${then.getFullYear()}, ${clockOf(then)}`
 }
 
 /** A row's message: the declared event's words when there are some, and the label. */
@@ -257,7 +290,7 @@ const sameName = (a: string, b: string | null | undefined): boolean => a.trim().
  * (never an id) and its kehikko. The project is named once and the open one (`mine`) not at all: a
  * root space or a kehikko called as the project is left out, and so is a kehikko called as one of the
  * spaces, and the kehikko this page stands on (`here`). Without the pieces (a host before 2.112.0, a
- * place it can only say in words, Earlier's rows), the host's words (`where`).
+ * place it can only say in words, a row of Earlier from before 2.113.0), the host's words (`where`).
  */
 export function placeOf(item: Pick<InboxItem, 'where'> & Partial<Pick<InboxItem, 'place' | 'here'>>, project?: { name: string }, mine?: string | null): Place {
   const other = project?.name ?? ''

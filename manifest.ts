@@ -59,6 +59,7 @@ export const MANIFEST: Manifest = manifestSchema.parse({
         points: [
           'Needs you comes first, across all your projects, urgent before the longest waiting; then Working and Finished.',
           'Each item is one row: its state, where, who, what and when. One from another project names that project first. The arrow, or Right on the keyboard, opens all of it.',
+          'An item stays when its module is not running: the row says so and when it was last heard, as it may be out of date. It goes when the module says so, or when you dismiss it.',
           'Earlier holds what closed. Open it to see the log, and forget what you no longer want there.',
         ],
       },

@@ -6,13 +6,14 @@ import { Cover, coverFor, useServerStanding } from 'kehikot-module-protocol/clie
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 'kehikot-module-protocol/client/ui'
 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ATTENTION, AdoptBar, Mark, Question, Ring, Row, SectionHeading, type Answered, type RowAct, type Said } from '@/components/parts'
+import { ATTENTION, AdoptBar, Mark, Question, Quiet, Ring, Row, SectionHeading, type Answered, type RowAct, type Said } from '@/components/parts'
 import { footerItems } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
 import {
   UNDO_WORDS,
   DEFAULT_FILTER,
   OLD_HOST,
+  QUIET_SHORT,
   PROJECT_GROUP,
   SMALL_BELOW,
   STOP_TITLE,
@@ -32,6 +33,9 @@ import {
   nextUp,
   nothingNext,
   nothingTitle,
+  heardWords,
+  isDismissable,
+  quietWords,
   goTitle,
   goWords,
   placeOf,
@@ -305,7 +309,7 @@ export function Screen({
           </Cover>
         </div>
       ) : small ? (
-        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} onOpen={open} />
+        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} onOpen={open} />
       ) : (
         <>
           <main data-kehikot-scroll className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-1">
@@ -352,6 +356,7 @@ function Small({
   trouble,
   said,
   highlight,
+  now,
   onOpen,
 }: {
   read: InboxReadResult | null
@@ -360,6 +365,7 @@ function Small({
   trouble: string | null
   said: string | null
   highlight: string | null
+  now: () => number
   onOpen(key: InboxKey, project?: number): void
 }) {
   if (!read || !arranged) {
@@ -371,6 +377,17 @@ function Small({
   }
   const tally = tallyOf(arranged)
   const key = top ? keyOf(top.item, top.project?.id) : null
+  const quiet = top ? quietWords(top.item, now()) : null
+  const mark = top ? (
+    <>
+      <Mark state={top.item.state} quiet={quiet !== null} />
+      {quiet ? (
+        <Quiet words={quiet}>
+          <span className="hidden @min-[28rem]/container:inline">{QUIET_SHORT}</span>
+        </Quiet>
+      ) : null}
+    </>
+  ) : null
   return (
     <div className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs" data-small-line="" title={said ?? undefined}>
       <span className={cn('min-w-0 tabular-nums', top ? 'max-w-[45%] shrink-0 truncate' : 'truncate', tally.needs ? ATTENTION : 'text-muted-foreground')} title={tallySaid(tally)} data-small-count="">
@@ -378,9 +395,9 @@ function Small({
       </span>
       {top && top.item.go ? (
         <span className="flex min-w-0 flex-1 items-center gap-1.5" data-key={key} data-highlighted={highlight === key ? '' : undefined}>
-          <Mark state={top.item.state} />
+          {mark}
           <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
-          <span className="min-w-0 flex-1 truncate" title={top.item.label}>
+          <span className="min-w-0 flex-1 truncate" title={[top.item.label, quiet].filter(Boolean).join('\n')}>
             {top.item.label}
           </span>
           <Button
@@ -399,11 +416,11 @@ function Small({
           type="button"
           data-key={key}
           data-highlighted={highlight === key ? '' : undefined}
-          title={`${bySaid(top)}: ${top.item.label}`}
+          title={[`${bySaid(top)}: ${top.item.label}`, quiet].filter(Boolean).join('\n')}
           className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-1.5 truncate rounded-sm px-1 text-left outline-none focus-visible:ring-[3px]"
           onClick={() => onOpen(top.item, top.project?.id)}
         >
-          <Mark state={top.item.state} />
+          {mark}
           <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
           <span className="min-w-0 flex-1 truncate">{top.item.label}</span>
         </button>
@@ -515,7 +532,7 @@ function List({
       <Row
         key={`${member ? 'member:' : ''}${key}`}
         rowKey={key}
-        mark={<Mark state={item.state} said={item.go ? stateSaid(item) : undefined} urgent={item.priority === 'urgent'} />}
+        mark={<Mark state={item.state} said={item.go ? stateSaid(item) : undefined} urgent={item.priority === 'urgent'} quiet={item.quiet} />}
         by={item.by}
         {...(item.icon ? { icon: item.icon } : {})}
         state={stateSaid(item)}
@@ -524,6 +541,8 @@ function List({
         place={placeOf(item, project, mine)}
         at={timeOf(now, item.entered)}
         urgent={item.priority === 'urgent'}
+        quiet={quietWords(item, now)}
+        heard={heardWords(item, now)}
         highlighted={highlight === key}
         open={openRow === key}
         onToggle={(on) => onRow(on ? key : null)}
@@ -533,7 +552,7 @@ function List({
         {...(item.go ? { go: { label: goWords(item)!, title: goTitle(item, project), run: () => onOpen(item, project?.id) } } : {})}
         acts={[
           ...mute(item),
-          ...(item.state !== 'working'
+          ...(isDismissable(item)
             ? [{ icon: 'dismiss' as const, label: `dismiss ${item.label}`, title: 'Dismiss — it returns only if it changes', words: 'Dismiss', run: () => dismiss([item], project?.id) }]
             : []),
         ]}
@@ -582,11 +601,13 @@ function List({
       /* A fold never hides the row that is open: another of its module arriving must not close it, and Next may go inside. */
       const holdsOpen = group.members.some((one) => keyOf(one.item, one.project?.id) === openRow)
       const open = unfolded.has(group.key) || holdsOpen
+      /* One module's, so quiet together; should one not be, the fold is not and each row inside says its own. */
+      const quiet = group.members.every((one) => one.item.quiet) ? quietWords(head, now) : null
       const out = [
         <Row
           key={group.key}
           rowKey={group.key}
-          mark={<Mark state={head.state} urgent={group.members.some((one) => one.item.priority === 'urgent')} />}
+          mark={<Mark state={head.state} urgent={group.members.some((one) => one.item.priority === 'urgent')} quiet={quiet !== null} />}
           by={head.by}
           {...(head.icon ? { icon: head.icon } : {})}
           state={stateSaid({ state: head.state })}
@@ -594,6 +615,7 @@ function List({
           place={placeOf(head, project, mine)}
           at={timeOf(now, head.entered)}
           urgent={group.members.some((one) => one.item.priority === 'urgent')}
+          quiet={quiet}
           count={group.members.length}
           open={open}
           pressTitle={open ? 'Fold these' : `Show all ${group.members.length}`}
@@ -608,7 +630,7 @@ function List({
           }}
           acts={[
             ...mute(head),
-            ...(head.state !== 'working'
+            ...(group.members.every((one) => isDismissable(one.item))
               ? [
                   {
                     icon: 'dismiss' as const,
@@ -860,6 +882,8 @@ function Earlier({
                   {...(item.detail ? { detail: item.detail } : {})}
                   place={placeOf(item, undefined, mine)}
                   at={timeOf(now, item.entered)}
+                  quiet={quietWords(item, now)}
+                  heard={heardWords(item, now)}
                   dim
                   open={openRow === `seen:${keyOf(item)}`}
                   onToggle={(on) => onRow(on ? `seen:${keyOf(item)}` : null)}
@@ -877,6 +901,7 @@ function Earlier({
                     rowKey={`log:${one.key}`}
                     mark={<Ring label={one.what} />}
                     by={one.by}
+                    {...(one.icon ? { icon: one.icon } : {})}
                     state={one.what}
                     label={one.label}
                     place={placeOf(one, undefined, mine)}
