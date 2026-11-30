@@ -117,6 +117,7 @@ describe('a Next in another project', () => {
     const asked: Record<string, unknown>[] = []
     const request = async (method: string, params: Record<string, unknown> = {}) => {
       if (method === 'inbox.read') return read
+      if (method === 'inbox.notices') return { rev: 1, notices: [] }
       asked.push({ method, ...params })
       return { outcome: 'opened', why: '' }
     }

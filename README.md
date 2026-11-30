@@ -28,6 +28,9 @@ draws it on a kehikko instead, under the capability `inbox:person`:
   Alt+Shift+N in the host: open that item at once — allowed without a press for a few seconds —
   and highlight its row; `next: null` says "Nothing needs you").
 
+- `inbox.notices` and its acts (protocol 2.114.0) — the project's notice board, below. A host before it
+  answers none, and the page shows no Notices section.
+
 It keeps nothing of its own and has no tools for agents: the record is the host's, and only the
 person acts on it. Agents read it with the host's `read_inbox`.
 
@@ -67,6 +70,18 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
   running, may be out of date" where the host says no time: in words on the row where they fit, else as a mark
   of their own shape, and always in the tooltip, the mark's name and the opened row. A quiet working row stands
   still and can be dismissed. Any other item says when it was last heard in the opened row only.
+- **Notices**: the open project's notice board, whatever Where says ("Notices in this project" under All projects;
+  This kehikko lists what is for it, and counts the rest in a line). One row a notice, as every row: its mark (stands,
+  asks to be kept, kept, yours: a shape each), its author's place, the host's stamp of who, the text and how long it
+  stands; opened, the whole text, what it is about, whom it is for, when it ends and what ends it earlier. A
+  stale one says in words that it may be out of date. The section is open as it is first drawn only when the board
+  holds a notice; after that only the person opens or closes it. Overlaps stand apart under "Seen by Kehikot now", read-only.
+  Keep, Decline, End now, Reply, Write one and turning a module's notices off are each a button's press. Keep and Decline
+  name the `rev` of the words drawn; a notice that reads otherwise meanwhile says "It changed, look again."
+- **A proposal** (an item with `notice`) is an ordinary row of Needs you, counted as any; its body has the whole text
+  from the board with Keep and Decline. Another project's board is read as such a row opens. Notices themselves are counted
+  apart: "· 3 notices" in the footer, and a mark with the number on the one line of a small container.
+- A space a notice names by ids is said by the names the host gave of places; by its id when none is known.
 - Earlier's rows have the place by name and the icon (protocol 2.113.0); one without has the host's words and the
   letter.
 - Every string is text: never rendered as markup or a link, and no URL in one is ever opened.
@@ -83,8 +98,9 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
 
 - `manifest.ts` — id, port, capabilities, help.
 - `src/inbox.ts` — the rules, pure: sections, order, folding, words, counts, the small line.
+- `src/notices.ts`, `src/components/notices.tsx` — the notice board: its words and rules, and its section.
 - `src/header.ts`, `src/footer.ts` — what the module declares to the host.
-- `src/wire/inbox-api.ts` — the six methods over the frame's `request`, and the old-host check.
+- `src/wire/inbox-api.ts` — the host's methods over the frame's `request`, and the old-host check.
 - `src/reveal.ts` — how far an opened row scrolls.
 - `src/app.tsx` — the page; `src/components/parts.tsx` — rows, dots, the question card.
 - `doors.ts` — the health check (no store, no MCP door).

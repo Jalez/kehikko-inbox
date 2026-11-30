@@ -68,7 +68,7 @@ const GO = 'Go to part 1 · Wide · Auth'
 /** Open the row of the item labelled so. */
 const expand = async (label: string) => fireEvent.click(await screen.findByRole('button', { name: `More of ${label}` }))
 
-const acts = (asked: { method: string; params: Record<string, unknown> }[]) => asked.filter((one) => one.method !== 'inbox.read' && one.method !== 'inbox.log')
+const acts = (asked: { method: string; params: Record<string, unknown> }[]) => asked.filter((one) => one.method !== 'inbox.read' && one.method !== 'inbox.log' && one.method !== 'inbox.notices')
 
 describe('the list', () => {
   test('reads on the greeting, says WHO before what, and says it is drawn', async () => {
@@ -631,7 +631,7 @@ describe('one row an item', () => {
     expect(screen.getByRole('button', { name: 'More of second' })).toBeTruthy()
     fireEvent.click(row)
     expect(bodies()).toEqual([])
-    expect(asked.map((one) => one.method)).toEqual(['inbox.read'])
+    expect(asked.map((one) => one.method)).toEqual(['inbox.read', 'inbox.notices'])
   })
 
   test('no press on any row, in any section, folded, another project’s, asking or finished, asks the host anything', async () => {
@@ -647,7 +647,7 @@ describe('one row an item', () => {
     /* The fold is open now: its members too. */
     for (const label of ['m2', 'm3']) fireEvent.click(lineOf(`item ${label}`))
     expect(bodies()).toHaveLength(1)
-    expect(asked.map((one) => one.method)).toEqual(['inbox.read'])
+    expect(asked.map((one) => one.method)).toEqual(['inbox.read', 'inbox.notices'])
     /* A row's press is a native button, so Enter and Space are that press. */
     for (const press of document.querySelectorAll('[data-row]')) expect([press.tagName, press.getAttribute('type'), press.hasAttribute('aria-expanded')]).toEqual(['BUTTON', 'button', true])
     /* And nothing that goes there is inside one, or on the line of anything but an offer. */

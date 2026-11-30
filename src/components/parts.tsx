@@ -99,11 +99,15 @@ export interface RowProps {
   label: string
   detail?: string
   place: Place
-  /** When, short; and exactly. */
-  at: { short: string; exact: string; iso: string }
+  /** When, short; and exactly. `long`: in words where they fit; `title`: what its hover says in place of `exact`. */
+  at: { short: string; exact: string; iso: string; long?: string; title?: string }
+  /** The rest of the tooltip. */
+  tip?: string
   urgent?: boolean
   /** Its module is not running, in words (`quietWords`): on the line where they fit, always in the tooltip, the mark's name and the body. */
   quiet?: string | null
+  /** The fewer words of `quiet`, where they do not fit: "not running". */
+  quietShort?: string
   /** When its module last said it, in words (`heardWords`): in the body only. */
   heard?: string | null
   /** A folded row's member count; pressing it opens and closes the members. */
@@ -181,11 +185,11 @@ function PlaceOf({ place: { project, above, leaf, kehikko }, tight = false }: { 
  * Left) closes it: no press on a row goes anywhere. What gives way to the message, and in which order,
  * is `fit.ts`.
  */
-export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, urgent, quiet, heard, count, open, onToggle, highlighted, dim, pressTitle, acts = [], go, unseen, asks, asksLabel, children }: RowProps) {
+export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, tip, urgent, quiet, quietShort = QUIET_SHORT, heard, count, open, onToggle, highlighted, dim, pressTitle, acts = [], go, unseen, asks, asksLabel, children }: RowProps) {
   const body = useId()
   const where = placeWords(place)
   const line = useRef<HTMLDivElement>(null)
-  useFit(line, JSON.stringify([where, by, label, urgent, quiet, count, asks && !open, go?.offered && go.label, at.short]))
+  useFit(line, JSON.stringify([where, by, label, urgent, quiet, count, asks && !open, go?.offered && go.label, at.short, at.long]))
   const folds = count !== undefined && count > 1
   const icons = acts.filter((one) => one.icon !== undefined)
   useReveal(line, open && !folds)
@@ -209,7 +213,7 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
             aria-expanded={open}
             aria-controls={open && !folds ? body : undefined}
             onClick={() => onToggle(!open)}
-            title={[...(pressTitle ? [pressTitle] : [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, where]), quiet].filter(Boolean).join('\n')}
+            title={[...(pressTitle ? [pressTitle] : [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, where, tip]), quiet].filter(Boolean).join('\n')}
             className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px]"
           >
             {mark}
@@ -229,7 +233,7 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
                   {quiet}
                 </span>
                 <span className="hidden group-data-[drop~=heard]/line:inline group-data-[drop~=quiet]/line:hidden" data-quiet-short="">
-                  {QUIET_SHORT}
+                  {quietShort}
                 </span>
               </Quiet>
             ) : null}
@@ -261,8 +265,17 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
             Answer
           </Button>
         ) : null}
-        <time dateTime={at.iso} title={at.exact} className="text-muted-foreground/80 shrink-0 text-[11px] whitespace-nowrap tabular-nums">
-          {at.short}
+        <time dateTime={at.iso} title={at.title ?? at.exact} className="text-muted-foreground/80 shrink-0 text-[11px] whitespace-nowrap tabular-nums">
+          {at.long ? (
+            <>
+              <span className="group-data-[drop~=kehikko]/line:sr-only">{at.long}</span>
+              <span aria-hidden className="hidden group-data-[drop~=kehikko]/line:inline" data-at-short="">
+                {at.short}
+              </span>
+            </>
+          ) : (
+            at.short
+          )}
         </time>
         <button
           type="button"

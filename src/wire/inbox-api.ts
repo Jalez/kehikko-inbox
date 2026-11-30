@@ -12,6 +12,19 @@ import {
   inboxAdoptWithResult,
   inboxUntrackResult,
   inboxUndoResult,
+  inboxNoticeActResult,
+  inboxNoticeReplyResult,
+  inboxNoticeSchema,
+  inboxNoticeUseResult,
+  inboxNoticeWriteResult,
+  inboxOverlapSchema,
+  type InboxNotice,
+  type InboxNoticeAct,
+  type InboxNoticeActResult,
+  type InboxNoticeReplyResult,
+  type InboxNoticeWriteResult,
+  type InboxNoticesResult,
+  type InboxOverlap,
   type InboxAdoptionResult,
   type InboxAdoptResult,
   type InboxAdoptWithResult,
@@ -29,6 +42,7 @@ import {
 import { z } from 'zod'
 
 import { nameOf } from '../inbox.ts'
+import type { Written } from '../notices.ts'
 
 /**
  * The person's Inbox, asked of the host (protocol 2.79.0, `inbox:person`). Every call is the
@@ -77,6 +91,16 @@ export interface InboxApi {
   untrack(key: InboxKey, project?: number): Promise<InboxActResult>
   /** 2.88.0. The person's press: take back the last adopt or untrack of an item. */
   undo(key: InboxKey, project?: number): Promise<InboxActResult>
+  /** 2.114.0. The project's notice board: a read, no press needed. */
+  notices(project?: number): Promise<InboxNoticesResult>
+  /** 2.114.0. The person's press: keep or decline what they read at `rev`, or end one as it is. */
+  noticeAct(act: { do: InboxNoticeAct; id: number; rev?: number }, project?: number): Promise<InboxNoticeActResult>
+  /** 2.114.0. The person's press: post a notice of their own in this project. */
+  noticeWrite(params: Written): Promise<InboxNoticeWriteResult>
+  /** 2.114.0. The person's press: a message of their own to the session that posted a notice. */
+  noticeReply(id: number, body: string, project?: number): Promise<InboxNoticeReplyResult>
+  /** 2.114.0. The person's press: a module's notices off or on, in every project. */
+  noticeUse(module: string, use: boolean): Promise<InboxActResult>
 }
 
 /** One line for something this Inbox could not read and left out: what it was, and the field. */
@@ -158,6 +182,28 @@ export function readLog(data: unknown, skip: Skip = defaultSkip): InboxLogResult
   return { rows: byName(each(envelope.data.rows, inboxLogRowSchema, 'row', skip) as InboxLogRow[]), more: envelope.data.more, total: envelope.data.total }
 }
 
+const boardEnvelope = z.object({
+  rev: count.catch(0).default(0),
+  notices: z.array(z.unknown()),
+  overlaps: z.array(z.unknown()).catch([]).default([]),
+  off: z.array(z.unknown()).catch([]).default([]),
+  ended: count.catch(0).default(0),
+})
+
+/** `inbox.notices`, read notice by notice, as `readInbox` is. */
+export function readNotices(data: unknown, skip: Skip = defaultSkip): InboxNoticesResult {
+  const envelope = boardEnvelope.safeParse(data)
+  if (!envelope.success) throw unreadable('inbox.notices', envelope.error)
+  const { rev, notices, overlaps, off, ended } = envelope.data
+  return {
+    rev,
+    notices: each(notices, inboxNoticeSchema, 'notice', skip) as InboxNotice[],
+    overlaps: each(overlaps, inboxOverlapSchema, 'overlap', skip) as InboxOverlap[],
+    off: each(off, mutedSchema, 'module turned off', skip),
+    ended,
+  }
+}
+
 const defaultSkip: Skip = (line) => console.warn(line)
 
 const withProject = <T extends object>(params: T, project?: number): T & { project?: number } =>
@@ -190,11 +236,22 @@ export function inboxApi(request: Request, skip: Skip = defaultSkip): InboxApi {
     adoptWith: (key, project) => ask('inbox.adoptWith', withProject({ module: key.module, id: key.id }, project), inboxAdoptWithResult),
     untrack: (key, project) => ask('inbox.untrack', withProject({ module: key.module, id: key.id }, project), inboxUntrackResult),
     undo: (key, project) => ask('inbox.undo', withProject({ module: key.module, id: key.id }, project), inboxUndoResult),
+    notices: async (project) => readNotices(await call('inbox.notices', withProject({}, project)), skip),
+    noticeAct: (act, project) => ask('inbox.noticeAct', withProject({ ...act }, project), inboxNoticeActResult),
+    noticeWrite: (params) => ask('inbox.noticeWrite', { ...params }, inboxNoticeWriteResult),
+    noticeReply: (id, body, project) => ask('inbox.noticeReply', withProject({ id, body }, project), inboxNoticeReplyResult),
+    noticeUse: (module, use) => ask('inbox.noticeUse', { module, use }, inboxNoticeUseResult),
   }
 }
 
 /** Whether a host's greeting says it will not answer the Inbox: it named what it answers, without `inbox.read`. */
 export const answersNoInbox = (answers: readonly string[] | null | undefined): boolean => Array.isArray(answers) && !answers.includes('inbox.read')
+
+/** Whether a host's greeting says it has no notice board to show (before protocol 2.114.0). */
+export const answersNoNotices = (answers: readonly string[] | null | undefined): boolean => Array.isArray(answers) && !answers.includes('inbox.notices')
+
+/** Whether a refusal of `inbox.notices` means there is no board to show, rather than that it could not be read now. */
+export const isNoBoard = (error: unknown): boolean => isTooOld(error) || (error as { refusal?: { reason?: unknown } } | null)?.refusal?.reason === 'unknown-method'
 
 /** A thrown thing in one sentence. */
 export const sentence = (error: unknown): string => (error instanceof Error ? error.message : String(error))

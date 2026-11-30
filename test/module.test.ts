@@ -84,6 +84,7 @@ describe('the rows', () => {
     expect(rows[0]!.header).toEqual(headerItems(DEFAULT_FILTER))
     expect(rows[2]!.header).toEqual(headerItems({ show: 'needs', where: 'here' }))
     expect(rows[2]!.footer).toEqual(footerItems({ tally: { needs: 2, working: 1, finished: 0, elsewhere: 1 }, next: 'Go to Errors in Portal', trouble: null }))
+    expect(rows.at(-1)!.footer).toEqual(footerItems({ tally: { needs: 0, working: 1, finished: 0, elsewhere: 0, notices: 3 }, next: null, trouble: null }))
     for (const row of rows) expect(rowsAdvice(row.header, row.footer, { state: true })).toEqual([])
   })
 })
