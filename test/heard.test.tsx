@@ -107,6 +107,7 @@ function show(read: InboxReadResult, { rows = [] as Partial<InboxLogRow>[], heig
     asked.push({ method, params })
     if (method === 'inbox.read') return now.read
     if (method === 'inbox.log') return { rows, more: false, total: rows.length }
+    if (method === 'inbox.notices') return { rev: 1, notices: [] }
     if (method === 'inbox.open') return { outcome: 'opened', why: '' }
     return { outcome: 'done', changed: 1, why: '' }
   }
@@ -119,7 +120,7 @@ function show(read: InboxReadResult, { rows = [] as Partial<InboxLogRow>[], heig
     now,
     /** The host says `changed`; done once what was read again is drawn. */
     reread: (n: number) => act(async () => drawn.rerender(view({ kind: 'changed', next: null, n }))),
-    acts: () => asked.filter(({ method }) => !['inbox.read', 'inbox.log'].includes(method)),
+    acts: () => asked.filter(({ method }) => !['inbox.read', 'inbox.log', 'inbox.notices'].includes(method)),
   }
 }
 const clock = () => NOW
@@ -280,7 +281,7 @@ test('changed with the same revision is read again and drawn: an item gone quiet
   at.now.read = readOf({ rev: 4, items: [item({ id: 'a', label: 'ask' })] })
   await at.reread(2)
   expect(said()).toBe(0)
-  expect(at.asked.map(({ method }) => method)).toEqual(['inbox.read', 'inbox.read', 'inbox.read'])
+  expect(at.asked.map(({ method }) => method)).toEqual(['inbox.read', 'inbox.notices', 'inbox.read', 'inbox.read'])
 })
 
 test('an item gone quiet makes no sound, no pop-up and no act', async () => {

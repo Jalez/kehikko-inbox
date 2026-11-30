@@ -261,5 +261,74 @@
         "tooltip": "This version of Kehikot keeps your Inbox in its own bar. Once Kehikot is updated, your Inbox shows here."
       }
     ]
+  },
+  {
+    "name": "nothing needs you, and notices stand",
+    "state": true,
+    "header": [
+      {
+        "kind": "switch",
+        "id": "show",
+        "label": "Show",
+        "agents": true,
+        "options": [
+          {
+            "id": "all",
+            "label": "Everything"
+          },
+          {
+            "id": "needs",
+            "label": "Needs you only"
+          }
+        ],
+        "value": "all"
+      },
+      {
+        "kind": "switch",
+        "id": "where",
+        "label": "Where",
+        "agents": true,
+        "options": [
+          {
+            "id": "everywhere",
+            "label": "All projects"
+          },
+          {
+            "id": "project",
+            "label": "This project"
+          },
+          {
+            "id": "here",
+            "label": "This kehikko"
+          }
+        ],
+        "value": "everywhere"
+      }
+    ],
+    "footer": [
+      {
+        "kind": "text",
+        "id": "count",
+        "text": "Nothing needs you · 1 working · 3 notices",
+        "level": "normal",
+        "align": "start",
+        "optional": false,
+        "tooltip": "Nothing needs you · 1 working · 3 notices."
+      },
+      {
+        "kind": "run",
+        "id": "next",
+        "label": "Go to next",
+        "agents": false,
+        "state": "idle",
+        "result": null,
+        "disabled": "Nothing needs you.",
+        "confirm": false,
+        "align": "end",
+        "optional": false,
+        "tooltip": "Goes to the next thing that needs you. Alt+Shift+N goes to the next from anywhere.",
+        "actsOn": "count"
+      }
+    ]
   }
 ]

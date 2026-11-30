@@ -21,8 +21,8 @@ export const PREFERRED_PORT = 7910
  *
  * The record is the HOST's: what modules report with `activity.set`, kept per project. This
  * module keeps nothing of its own. It reads that record (`inbox.read`, `inbox.log`) and, on the
- * person's press, acts on it for them (`inbox.act`, `inbox.answer`, `inbox.open`, `inbox.use`) —
- * all under `inbox:person` (protocol 2.79.0). `state:keep` is for the kept view: the header's
+ * person's press, acts on it for them (`inbox.act`, `inbox.answer`, `inbox.open`, `inbox.use`) and the
+ * project's notice board (`inbox.notices` and its acts, protocol 2.114.0) — all under `inbox:person` (protocol 2.79.0). `state:keep` is for the kept view: the header's
  * two switches and the scroll position, per container.
  */
 export const MANIFEST: Manifest = manifestSchema.parse({
@@ -70,6 +70,15 @@ export const MANIFEST: Manifest = manifestSchema.parse({
           'Answer on a row opens its question: press one of its choices, or type your own reply.',
           'The X dismisses a row; it comes back only if it changes.',
           'Go to next in the footer goes to the next thing that needs you, and says where when you point at it. Alt+Shift+N goes to the next from anywhere.',
+        ],
+      },
+      {
+        title: 'Notices',
+        points: [
+          'Notices is this project’s notice board: what agent sessions, modules and you say is true there now. They warn and block nothing, make no sound and are not counted as needing you.',
+          'Press one to read all of it: what it is about, whom it is for, until when, and whether it may be out of date. End it, keep it, or reply to the session that posted it.',
+          'An agent may ask you to keep one. That is an item in Needs you, with Keep and Decline; if it changed since you read it, nothing is kept until you look again.',
+          'Write one posts your own, after showing what the sessions are told. Turn off a module’s notices from one of them; the foot of Notices turns them on again.',
         ],
       },
       {

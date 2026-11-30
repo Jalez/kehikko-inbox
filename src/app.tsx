@@ -7,6 +7,7 @@ import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 
 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ATTENTION, AdoptBar, Body, Mark, Question, Quiet, Ring, Row, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
+import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/components/notices'
 import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
 import {
@@ -56,8 +57,9 @@ import {
   type Gone,
   type Shown,
 } from '@/inbox'
+import { placesOf, shownNotices, spaceNames, type SpaceNames } from '@/notices'
 import { useReveal } from '@/reveal'
-import { answersNoInbox, inboxApi, isTooOld, sentence, type InboxApi } from '@/wire/inbox-api'
+import { answersNoInbox, answersNoNotices, inboxApi, isTooOld, sentence, type InboxApi } from '@/wire/inbox-api'
 import { useKehikot, type Host } from '@/wire/use-kehikot'
 
 /** A `kehikot.inbox` the host sent, numbered so the same signal twice is two. */
@@ -147,6 +149,8 @@ export function Screen({
    */
   const [offersAt, setOffersAt] = useState(0)
   const askOffersAgain = useCallback(() => setOffersAt((n) => n + 1), [])
+  /* The notice board is read again when the page is shown again, besides a new record. */
+  const [shownAt, setShownAt] = useState(0)
 
   const reread = useCallback(() => {
     api.read().then(
@@ -173,6 +177,7 @@ export function Screen({
     if (visible && !wasVisible.current && hosted) {
       reread()
       askOffersAgain()
+      setShownAt((n) => n + 1)
     }
     wasVisible.current = visible
   }, [visible, hosted, reread, askOffersAgain])
@@ -182,6 +187,7 @@ export function Screen({
       if (document.visibilityState !== 'visible') return
       reread()
       askOffersAgain()
+      setShownAt((n) => n + 1)
     }
     document.addEventListener('visibilitychange', shown)
     return () => document.removeEventListener('visibilitychange', shown)
@@ -209,8 +215,15 @@ export function Screen({
     [api, after],
   )
 
+  /* The project's notice board (protocol 2.114.0): none on a host before it, and nothing is said of it there. */
+  const boardRead = useBoard(api, hosted && !tooOld && !answersNoNotices(host.answers), host.projectPath, read?.rev ?? null, shownAt)
+  /* After an act both are read again: a proposal is an item of the record too. */
+  const board = useMemo<Board>(() => ({ ...boardRead, again: () => (boardRead.again(), reread()) }), [boardRead.board, boardRead.trouble, boardRead.again, reread])
+  const names = useMemo(() => spaceNames(placesOf(read, board.board)), [read, board.board])
+  const notices = filter.show === 'all' && board.board ? shownNotices(board.board.notices, filter.where).shown.length : 0
+
   const arranged = useMemo(() => (read ? arrange(read, filter) : null), [read, filter])
-  const tally = useMemo(() => (arranged ? tallyOf(arranged) : null), [arranged])
+  const tally = useMemo(() => (arranged ? { ...tallyOf(arranged), ...(notices ? { notices } : {}) } : null), [arranged, notices])
   const next = useMemo(() => (arranged ? nextUp(arranged, last) : null), [arranged, last])
   const mine = host.project ?? null
   const nextSaid = next ? (goingOf(next.item, next.project, mine)?.label ?? next.item.label) : null
@@ -315,7 +328,7 @@ export function Screen({
           </Cover>
         </div>
       ) : small ? (
-        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} api={api} drafts={drafts.current} mine={mine} onOpen={open} after={after} />
+        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} api={api} drafts={drafts.current} mine={mine} board={board} names={names} notices={notices} onOpen={open} after={after} />
       ) : (
         <>
           <main data-kehikot-scroll className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-1">
@@ -330,7 +343,7 @@ export function Screen({
               </p>
             ) : null}
             {read && arranged ? (
-              <List read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} onOpen={open} after={after} setSaid={setSaid} />
+              <List read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
             ) : null}
           </main>
           {!drawsFooter && tally ? (
@@ -370,6 +383,9 @@ function Small({
   api,
   drafts,
   mine,
+  board,
+  names,
+  notices,
   onOpen,
   after,
 }: {
@@ -383,6 +399,10 @@ function Small({
   api: InboxApi
   drafts: Map<string, string>
   mine: string | null
+  board: Board
+  names: SpaceNames
+  /** How many notices stand: a count beside the line, and no more than that here. */
+  notices: number
   onOpen(key: InboxKey, project?: number): void
   after: After
 }) {
@@ -420,6 +440,7 @@ function Small({
         <span className={cn('min-w-0 tabular-nums', top ? 'max-w-[45%] shrink-0 truncate' : 'truncate', tally.needs ? ATTENTION : 'text-muted-foreground')} title={tallySaid(tally)} data-small-count="">
           {tallySaid(tally)}
         </span>
+        {notices ? <NoticeCount count={notices} /> : null}
         {top ? (
           <span className="flex min-w-0 flex-1 items-center gap-1.5" data-key={key} data-highlighted={highlight === key ? '' : undefined}>
             <button
@@ -447,6 +468,7 @@ function Small({
       {open && top ? (
         <Body id={body} {...bodyOf(top, now(), mine)} {...(go ? { go } : {})} acts={[...seeActs(top, api, after), ...dismissActs(top, api, after)]}>
           {top.item.question ? <AskedOf shown={top} api={api} drafts={drafts} /> : null}
+          {top.item.notice ? <Proposal item={top.item} {...(top.project ? { project: top.project.id } : {})} api={api} mine={board} names={names} now={now()} drafts={drafts} /> : null}
           {said ? (
             <p role="status" data-said="" className="text-muted-foreground">
               {said}
@@ -477,7 +499,8 @@ const bodyOf = ({ item, project }: Shown, now: number, mine: string | null) => (
   quiet: quietWords(item, now),
   heard: heardWords(item, now),
   unseen: isUnseen(item),
-  asksLabel: item.question?.text === item.label,
+  /* A notice's whole text stands in the body, where its label may be cut. */
+  asksLabel: item.question?.text === item.label || item.notice !== undefined,
 })
 
 const keysOf = (items: readonly InboxItem[]): InboxKey[] => items.map(({ module, id }) => ({ module, id }))
@@ -538,6 +561,8 @@ function List({
   onRow,
   drafts,
   mine,
+  board,
+  names,
   onOpen,
   after,
   setSaid,
@@ -558,6 +583,9 @@ function List({
   drafts: Map<string, string>
   /** The open project's name. */
   mine: string | null
+  /** The open project's notice board, and the names of its spaces. */
+  board: Board
+  names: SpaceNames
   onOpen(key: InboxKey, project?: number): void
   after: After
   setSaid(said: string | null): void
@@ -631,6 +659,7 @@ function List({
         acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, api, after)]}
       >
         {item.question ? <AskedOf shown={shown} api={api} drafts={drafts} /> : null}
+        {item.notice ? <Proposal item={item} {...(project ? { project: project.id } : {})} api={api} mine={board} names={names} now={now} drafts={drafts} /> : null}
         {item.adoptable || item.after?.said ? (
           <AdoptBar
             item={item}
@@ -816,6 +845,22 @@ function List({
           <SectionHeading count={arranged.project.length}>{PROJECT_GROUP}</SectionHeading>
           <ul>{folded(arranged.project)}</ul>
         </section>
+      ) : null}
+
+      {filter.show === 'all' && (board.board || board.trouble) ? (
+        <Notices
+          key={board.board ? 'read' : 'unread'}
+          board={board}
+          where={filter.where}
+          names={names}
+          now={now}
+          mine={mine}
+          openRow={openRow}
+          onRow={onRow}
+          drafts={drafts}
+          api={api}
+          onEverything={() => onFilter({ ...filter, where: 'project' })}
+        />
       ) : null}
 
       {filter.show === 'all' ? (

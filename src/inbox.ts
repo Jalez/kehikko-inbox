@@ -421,6 +421,8 @@ export interface Tally {
   finished: number
   /** What needs the person in projects the filter leaves out: none under All projects. */
   elsewhere: number
+  /** The open notices the list shows. Never part of what needs the person: one whose author asks to keep it is an item, and counted as any. */
+  notices?: number
 }
 
 export function tallyOf(arranged: Arranged): Tally {
@@ -434,7 +436,7 @@ export function tallyOf(arranged: Arranged): Tally {
 }
 
 /**
- * "2 need you · 1 working", or "Nothing needs you" with what else is going on; where the filter
+ * "2 need you · 1 working", or "Nothing needs you" with what else is going on; the notices that stand; where the filter
  * leaves other projects out, "… · 1 in other projects" — in full when nothing here needs the person.
  */
 export function tallySaid(tally: Tally): string {
@@ -443,6 +445,7 @@ export function tallySaid(tally: Tally): string {
   else said.push(tally.elsewhere ? 'Nothing needs you here' : 'Nothing needs you')
   if (tally.working) said.push(`${tally.working} working`)
   if (tally.finished) said.push(`${tally.finished} finished`)
+  if (tally.notices) said.push(`${tally.notices} ${tally.notices === 1 ? 'notice' : 'notices'}`)
   if (tally.elsewhere) said.push(tally.needs ? `${tally.elsewhere} in other projects` : elsewhereWords(tally.elsewhere))
   return said.join(' · ')
 }
