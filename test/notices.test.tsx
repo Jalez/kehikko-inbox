@@ -83,7 +83,7 @@ describe('what the form would post', () => {
     expect(written({ ...NO_DRAFT, text: ' main is\nfrozen​ now ' })).toEqual({ ok: true, params: { text: 'main is frozen now', minutes: NOTICE_LIMITS.MINUTES_DEFAULT, permanent: false } })
     expect(written({ text: 'x', paths: 'src/a.ts, docs/', refs: '!5 o/r#1', branch: ' feat/x ', length: 'kept' })).toEqual({ ok: true, params: { text: 'x', about: { paths: ['src/a.ts', 'docs/'], refs: ['!5', 'o/r#1'], branch: 'feat/x' }, permanent: true } })
     const post = written({ ...NO_DRAFT, text: 'x', length: '7d' })
-    expect(untilOf(preview((post as { params: never }).params, NOW), NOW).long).toBe('ends in 7 days')
+    expect(post?.ok && untilOf(preview(post.params, NOW), NOW).long).toBe('ends in 7 days')
   })
 
   test('refused before it is sent, in words: a key, too long, a path of elsewhere', () => {
