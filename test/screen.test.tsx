@@ -340,6 +340,7 @@ describe('Next', () => {
       return found as HTMLElement
     })
     expect(foot.textContent).toContain('1 needs you')
+    expect(within(foot).getByRole('button', { name: 'Go to next' }).title).toStartWith(`${GO}: `)
     fireEvent.click(within(foot).getByRole('button', { name: 'Go to next' }))
     await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
     expect(shown.footers).toEqual([])
@@ -399,6 +400,18 @@ describe('reading in a small container', () => {
     expect(bodyNow().getByText('reading this')).toBeTruthy()
     fireEvent.click(await press())
     expect((await press()).textContent).toContain('more pressing')
+    expect(document.querySelector('[data-body]')).toBeNull()
+  })
+
+  test('what is read goes: the next one shown is closed, never opened by itself', async () => {
+    let read = readOf({ items: [item({ id: 'a', label: 'reading this' }), item({ id: 'b', label: 'another' })] })
+    const shown = show(read, { 'inbox.read': () => read }, small)
+    await screen.findByText('reading this')
+    fireEvent.click(await press())
+    read = readOf({ rev: 2, items: [item({ id: 'b', label: 'another' })] })
+    await act(async () => shown.rerender({ kind: 'changed', next: null, n: 1 }))
+    expect((await press()).textContent).toContain('another')
+    expect((await press()).getAttribute('aria-expanded')).toBe('false')
     expect(document.querySelector('[data-body]')).toBeNull()
   })
 

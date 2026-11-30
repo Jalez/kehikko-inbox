@@ -96,25 +96,28 @@ describe('how far an opened row scrolls', () => {
       const by = scroller.scrollTop
       rerender(list(false))
       const after = scroller.scrollTop
+      scroller.scrollTop = 0
+      rerender(list(true))
+      const again = scroller.scrollTop
       unmount()
-      return [by, after]
+      return [by, after, again]
     } finally {
       Element.prototype.getBoundingClientRect = was
     }
   }
 
   test('a row opened at the foot of the list: to its first control, and closing it scrolls nothing', () => {
-    expect(opened({ top: 376, view: 400 })).toEqual([44, 44])
-    expect(opened({ top: 376, view: 400, controls: false })).toEqual([100, 100])
-    expect(opened({ top: 10, view: 400 })).toEqual([0, 0])
+    expect(opened({ top: 376, view: 400 })).toEqual([44, 44, 44])
+    expect(opened({ top: 376, view: 400, controls: false })).toEqual([100, 100, 100])
+    expect(opened({ top: 10, view: 400 })).toEqual([0, 0, 0])
   })
 
   test('the line stays in view, but where the list is too short for both', () => {
-    expect(opened({ top: 20, view: 90 })).toEqual([20, 20])
-    expect(opened({ top: 0, view: 40 })).toEqual([44, 44])
+    expect(opened({ top: 20, view: 90 })).toEqual([20, 20, 20])
+    expect(opened({ top: 0, view: 40 })).toEqual([44, 44, 44])
   })
 
   test('one that is open as it is first drawn scrolls nothing', () => {
-    expect(opened({ top: 376, view: 400, first: true })).toEqual([0, 0])
+    expect(opened({ top: 376, view: 400, first: true })).toEqual([0, 0, 44])
   })
 })
