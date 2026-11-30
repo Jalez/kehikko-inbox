@@ -170,21 +170,38 @@ export interface Folded {
   key: string
 }
 
+/** What several rows say alike: the same of one module with the same second line, asking nothing of their own. Null for one that stands alone. */
+const alikeOf = ({ item }: Shown): string | null => (item.detail && !item.question && !item.says && !item.go ? `${item.state}\u0001${item.detail}` : null)
+
 /**
  * One module's repeats in a section folded into one row, in the order of their first member: a
- * module with `FOLD_FROM` rows or more there is drawn as one row that opens to them. Never across
- * projects: a folded row is one project's, so dismissing it is too.
+ * module with `FOLD_FROM` rows or more there is drawn as one row that opens to them, and so are two
+ * that say alike (`alikeOf`). Never across projects: a folded row is one project's, so dismissing it is too.
  */
 export function fold(list: readonly Shown[]): Folded[] {
-  const groupOf = ({ item, project }: Shown) => `${project?.id ?? ''}\u0001${item.module}`
-  /* An offer to take the person somewhere is its own row, never folded: its button is the point. */
-  const count = new Map<string, number>()
-  for (const one of list) if (!one.item.go) count.set(groupOf(one), (count.get(groupOf(one)) ?? 0) + 1)
+  const moduleOf = ({ item, project }: Shown) => `${project?.id ?? ''}\u0001${item.module}`
+  const tally = (key: (one: Shown) => string | null) => {
+    const count = new Map<string, number>()
+    for (const one of list) {
+      const at = key(one)
+      /* An offer to take the person somewhere is its own row, never folded: its button is the point. */
+      if (at !== null && !one.item.go) count.set(at, (count.get(at) ?? 0) + 1)
+    }
+    return count
+  }
+  const count = tally(moduleOf)
+  const sayingAlike = (one: Shown) => (alikeOf(one) === null ? null : `${moduleOf(one)}\u0001${alikeOf(one)}`)
+  const alike = tally(sayingAlike)
+  const groupOf = (one: Shown): string | null => {
+    if ((count.get(moduleOf(one)) ?? 0) >= FOLD_FROM) return moduleOf(one)
+    const same = sayingAlike(one)
+    return same !== null && (alike.get(same) ?? 0) > 1 ? same : null
+  }
   const rows: Folded[] = []
   const at = new Map<string, Folded>()
   for (const one of list) {
     const group = groupOf(one)
-    if (one.item.go || (count.get(group) ?? 0) < FOLD_FROM) {
+    if (one.item.go || group === null) {
       rows.push({ head: one, members: [one], key: keyOf(one.item, one.project?.id) })
       continue
     }
@@ -199,6 +216,17 @@ export function fold(list: readonly Shown[]): Folded[] {
   }
   return rows
 }
+
+/** A folded row's message: what each of them is, each once, in their order. */
+export const foldSaid = (members: readonly Shown[]): string => [...new Set(members.map(({ item }) => messageSaid(item)))].join(', ')
+
+/** The items of one module in one project the person may put away, of those the list shows: what "Dismiss all" reaches. */
+export const dismissableOf = (shown: readonly Shown[], module: string, project?: number): InboxItem[] =>
+  shown.filter((one) => one.item.module === module && one.project?.id === project && isDismissable(one.item)).map((one) => one.item)
+
+export const dismissAllWords = (count: number, by: string): string => `Dismiss all ${count} from ${by}`
+export const dismissedWords = (items: readonly Pick<InboxItem, 'label' | 'by'>[]): string =>
+  items.length === 1 ? `Dismissed: ${items[0]!.label}` : `Dismissed ${items.length} from ${items[0]?.by ?? ''}`
 
 /* ---- words ---- */
 
@@ -315,6 +343,13 @@ export const placeWords = ({ project, above, leaf, kehikko }: Place): string => 
 
 /** A row's place whole, in words. */
 export const placeSaid = (...of: Parameters<typeof placeOf>): string => placeWords(placeOf(...of))
+
+/**
+ * Where an item is, for its opened row: never nothing. A row leaves out what the person can see they
+ * are in (`placeOf`); opened, it says so all the same — the host's words, else the open project's name.
+ */
+export const whereSaid = (item: Parameters<typeof placeOf>[0], project?: { name: string }, mine?: string | null): string =>
+  placeWords(placeOf(item, project, mine)) || [item.place?.kehikko?.trim() || item.where, mine].filter((one, at, all) => one && all.indexOf(one) === at).join(BESIDE)
 
 /** The go button's tooltip: where it takes the person, and that Go back returns them. */
 export function goTitle(item: Pick<InboxItem, 'where' | 'go'> & Partial<Pick<InboxItem, 'place' | 'here'>>, project?: { name: string }): string {

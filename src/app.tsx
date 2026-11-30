@@ -21,7 +21,12 @@ import {
   SMALL_BELOW,
   STOP_TITLE,
   arrange,
+  dismissAllWords,
+  dismissableOf,
+  dismissedWords,
   draftKey,
+  foldSaid,
+  whereSaid,
   earlierWords,
   elsewhereWords,
   emptyWords,
@@ -42,7 +47,6 @@ import {
   isDismissable,
   quietWords,
   placeOf,
-  placeWords,
   scopeOf,
   seenAllReaches,
   seenAllWords,
@@ -466,7 +470,7 @@ function Small({
         ) : null}
       </div>
       {open && top ? (
-        <Body id={body} {...bodyOf(top, now(), mine)} {...(go ? { go } : {})} acts={[...seeActs(top, api, after), ...dismissActs(top, api, after)]}>
+        <Body id={body} {...bodyOf(top, now(), mine)} {...(go ? { go } : {})} acts={[...seeActs(top, api, after), ...dismissActs(top, (items, project) => void after(api.act({ do: 'dismiss', keys: keysOf(items), ...(project === undefined ? {} : { project }) }), 'done'))]}>
           {top.item.question ? <AskedOf shown={top} api={api} drafts={drafts} /> : null}
           {top.item.notice ? <Proposal item={top.item} {...(top.project ? { project: top.project.id } : {})} api={api} mine={board} names={names} now={now()} drafts={drafts} /> : null}
           {said ? (
@@ -492,7 +496,7 @@ const bodyOf = ({ item, project }: Shown, now: number, mine: string | null) => (
   by: item.by,
   state: stateSaid(item),
   urgent: item.priority === 'urgent',
-  where: placeWords(placeOf(item, project, mine)),
+  where: whereSaid(item, project, mine),
   at: timeOf(now, item.entered),
   label: messageSaid(item),
   ...(item.detail ? { detail: item.detail } : {}),
@@ -510,7 +514,9 @@ const inProject = (project?: { id: number }) => (project ? { project: project.id
 const seeActs = ({ item, project }: Shown, api: InboxApi, after: After): RowAct[] =>
   isUnseen(item) ? [{ label: `mark ${item.label} as seen`, title: SEE_TITLE, words: SEE_WORDS, run: () => void after(api.act({ do: 'seen', keys: keysOf([item]), ...inProject(project) }), 'done') }] : []
 
-const dismissActs = ({ item, project }: Shown, api: InboxApi, after: After): RowAct[] =>
+type Dismiss = (items: readonly InboxItem[], project?: number) => void
+
+const dismissActs = ({ item, project }: Shown, dismiss: Dismiss): RowAct[] =>
   isDismissable(item)
     ? [
         {
@@ -518,7 +524,7 @@ const dismissActs = ({ item, project }: Shown, api: InboxApi, after: After): Row
           label: `dismiss ${item.label}`,
           title: 'Dismiss — it returns only if it changes',
           words: 'Dismiss',
-          run: () => void after(api.act({ do: 'dismiss', keys: keysOf([item]), ...inProject(project) }), 'done'),
+          run: () => dismiss([item], project?.id),
         },
       ]
     : []
@@ -633,8 +639,25 @@ function List({
     if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
   }, [highlight, openRow])
 
-  const dismiss = (items: readonly InboxItem[], project?: number) =>
-    void after(api.act({ do: 'dismiss', keys: keysOf(items), ...(project === undefined ? {} : { project }) }), 'done')
+  /* The last dismissal, of one or of many, with its Undo: one press takes all of it back. */
+  const [dismissed, setDismissed] = useState<{ key: InboxKey; project?: number; said: string } | null>(null)
+  const dismiss: Dismiss = (items, project) => {
+    const at = project === undefined ? {} : { project }
+    const going = api.act({ do: 'dismiss', keys: keysOf(items), ...at })
+    void after(going, 'done')
+    going.then(
+      (got) => got.outcome === 'done' && items[0] && setDismissed({ key: { module: items[0].module, id: items[0].id }, ...at, said: dismissedWords(items) }),
+      () => undefined,
+    )
+  }
+  const everything = [...arranged.needs, ...arranged.finished, ...arranged.working, ...arranged.project]
+  /** Every item of a row's module in its project, put away in one press; only where that is more than the row. */
+  const dismissAll = ({ item, project }: Shown): RowAct[] => {
+    const all = dismissableOf(everything, item.module, project?.id)
+    return all.length > 1
+      ? [{ label: `dismiss all ${all.length} from ${item.by}${project ? ` in ${project.name}` : ''}`, title: `Dismiss everything ${item.by} has in this list${project ? ` from ${project.name}` : ''} — each returns only if it changes`, words: dismissAllWords(all.length, item.by), run: () => dismiss(all, project?.id) }]
+      : []
+  }
   const mute = (item: InboxItem): RowAct[] =>
     item.mutable ? [{ icon: 'mute', label: stopWords(item.by), title: STOP_TITLE, words: stopWords(item.by), run: () => void after(api.use(item.module, false), 'done') }] : []
 
@@ -656,7 +679,7 @@ function List({
         onToggle={(on) => onRow(on ? key : null)}
         asks={item.question !== undefined && item.question.answered === null}
         {...(go ? { go } : {})}
-        acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, api, after)]}
+        acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, dismiss), ...dismissAll(shown)]}
       >
         {item.question ? <AskedOf shown={shown} api={api} drafts={drafts} /> : null}
         {item.notice ? <Proposal item={item} {...(project ? { project: project.id } : {})} api={api} mine={board} names={names} now={now} drafts={drafts} /> : null}
@@ -705,7 +728,7 @@ function List({
           by={head.by}
           {...(head.icon ? { icon: head.icon } : {})}
           state={stateSaid({ state: head.state })}
-          label={messageSaid(head)}
+          label={foldSaid(group.members)}
           place={placeOf(head, project, mine)}
           at={timeOf(now, head.entered)}
           urgent={group.members.some((one) => one.item.priority === 'urgent')}
@@ -776,6 +799,23 @@ function List({
             className="h-auto p-0 text-[11px]"
             onClick={() => void after(api.undo(untracked.key, untracked.project), 'done').then(() => setUntracked(null))}
             data-undo-untrack=""
+          >
+            {UNDO_WORDS}
+          </Button>
+        </div>
+      ) : null}
+      {dismissed ? (
+        <div className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-[11px]" data-dismissed="" role="status">
+          <span className="min-w-0 truncate">{dismissed.said}</span>
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0 text-[11px]"
+            onClick={() => {
+              setDismissed(null)
+              void after(api.undo(dismissed.key, dismissed.project), 'done')
+            }}
+            data-undo-dismiss=""
           >
             {UNDO_WORDS}
           </Button>
