@@ -5,7 +5,8 @@ import { LIMITS, type InboxAdoptionResult, type InboxItem } from 'kehikot-module
 import { Badge, Button, Textarea, cn } from 'kehikot-module-protocol/client/ui'
 
 import { useFit } from '../fit.ts'
-import { BESIDE, IN, QUIET_SHORT, STATE_WORDS, UNDO_WORDS, UNTRACK_WORDS, adoptOffer, placeWords, type AdoptPress, type Place } from '../inbox.ts'
+import { useReveal } from '../reveal.ts'
+import { BESIDE, IN, QUIET_SHORT, STATE_WORDS, UNDO_WORDS, UNSEEN_SAID, UNTRACK_WORDS, adoptOffer, placeWords, type AdoptPress, type Place } from '../inbox.ts'
 import { ModuleIcon } from './module-icon'
 import { NativeSelect, NativeSelectOption } from './ui/native-select'
 
@@ -69,12 +70,19 @@ export function SectionHeading({ children, count, after }: { children: string; c
   )
 }
 
-/** One act of a row: on hover and focus as an icon, and in words in the open body. */
+/** One act of a row: on hover and focus as an icon where it has one, and in words in the open body. */
 export interface RowAct {
   label: string
   title: string
   words: string
-  icon: 'dismiss' | 'mute'
+  icon?: 'dismiss' | 'mute'
+  run(): void
+}
+
+export interface RowGo {
+  label: string
+  title: string
+  offered: boolean
   run(): void
 }
 
@@ -105,12 +113,13 @@ export interface RowProps {
   onToggle(open: boolean): void
   highlighted?: boolean
   dim?: boolean
-  /** The row's primary press: go there. Without one a press opens the body. */
-  onPress?: () => void
+  /** A fold's: what a press on it does. */
   pressTitle?: string
   acts?: readonly RowAct[]
-  /** An item whose primary action is to go to its place (an agent's offer): a primary button. */
-  go?: { label: string; title: string; run(): void }
+  /** The way to where it is: a button in the body. `offered`: what the item is for (an agent's offer), so a primary one, on the line too. */
+  go?: RowGo
+  /** Finished and not seen yet, which opening it does not change. */
+  unseen?: boolean
   /** An unanswered question: "Answer" on the row opens the body. */
   asks?: boolean
   /** The question below is this very message: the body says it once. */
@@ -168,15 +177,18 @@ function PlaceOf({ place: { project, above, leaf, kehikko }, tight = false }: { 
 
 /**
  * One item, one line: its state's mark, the place, who says it, the message cut to the width that is
- * left, and when. Pressing the line goes there; the chevron (and Right, Left) opens the whole of it
- * below. What gives way to the message, and in which order, is `fit.ts`.
+ * left, and when. Pressing the line, the chevron or Right opens the whole of it below, and again (or
+ * Left) closes it: no press on a row goes anywhere. What gives way to the message, and in which order,
+ * is `fit.ts`.
  */
-export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, urgent, quiet, heard, count, open, onToggle, highlighted, dim, onPress, pressTitle, acts = [], go, asks, asksLabel, children }: RowProps) {
+export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, urgent, quiet, heard, count, open, onToggle, highlighted, dim, pressTitle, acts = [], go, unseen, asks, asksLabel, children }: RowProps) {
   const body = useId()
   const where = placeWords(place)
   const line = useRef<HTMLDivElement>(null)
-  useFit(line, JSON.stringify([where, by, label, urgent, quiet, count, asks && !open, go?.label, at.short]))
+  useFit(line, JSON.stringify([where, by, label, urgent, quiet, count, asks && !open, go?.offered && go.label, at.short]))
   const folds = count !== undefined && count > 1
+  const icons = acts.filter((one) => one.icon !== undefined)
+  useReveal(line, open && !folds)
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
@@ -193,7 +205,10 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
         <div className="relative flex h-full min-w-0 flex-1 items-center">
           <button
             type="button"
-            onClick={onPress ?? (() => onToggle(!open))}
+            data-row=""
+            aria-expanded={open}
+            aria-controls={open && !folds ? body : undefined}
+            onClick={() => onToggle(!open)}
             title={[...(pressTitle ? [pressTitle] : [`${by} · ${state}${urgent ? ', urgent' : ''}`, label, detail, where]), quiet].filter(Boolean).join('\n')}
             className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px]"
           >
@@ -223,10 +238,10 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
             </span>
             {folds ? <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-1.5 text-[10px] tabular-nums">{count}</span> : null}
           </button>
-          {acts.length ? (
+          {icons.length ? (
             <span className="bg-accent pointer-events-none absolute inset-y-0.5 right-0 flex items-center rounded-sm opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100">
-              {acts.map((one) => {
-                const Icon = ACT_ICON[one.icon]
+              {icons.map((one) => {
+                const Icon = ACT_ICON[one.icon!]
                 return (
                   <Button key={one.label} variant="ghost" size="icon" onClick={one.run} aria-label={one.label} title={one.title} data-act={one.icon} className="text-muted-foreground size-5">
                     <Icon className="size-3" />
@@ -236,7 +251,7 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
             </span>
           ) : null}
         </div>
-        {go ? (
+        {go?.offered ? (
           <Button type="button" size="sm" onClick={go.run} title={go.title} data-go="" className="inline-flex h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px] group-data-[drop~=press]/line:hidden">
             {go.label}
           </Button>
@@ -262,44 +277,71 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, u
         </button>
       </div>
       {open && !folds ? (
-        <div id={body} data-body="" className="flex min-w-0 flex-col gap-1 px-1.5 pb-1.5 pl-6 text-xs">
-          {asksLabel ? null : (
-            <p data-full="" className="max-h-48 overflow-y-auto break-words whitespace-pre-wrap">
-              {label}
-            </p>
-          )}
-          {detail ? <p className="text-muted-foreground break-words whitespace-pre-wrap">{detail}</p> : null}
-          <p className="text-muted-foreground text-[11px]" data-byline="">
-            {[`${by} · ${state}${urgent ? ', urgent' : ''}`, where, at.exact].filter(Boolean).join(' · ')}
-          </p>
-          {quiet || heard ? (
-            <p className="text-muted-foreground flex items-center gap-1 text-[11px]" data-fresh="">
-              {quiet ? <Unplug className="size-3 shrink-0" aria-hidden /> : null}
-              {quiet || heard}
-            </p>
-          ) : null}
-          {children}
-          {go || onPress || acts.length ? (
-            <div className="flex flex-wrap gap-1" data-acts="">
-              {go ? (
-                <Button type="button" size="sm" title={go.title} onClick={go.run} className="h-6 max-w-full truncate px-2 text-[11px]">
-                  {go.label}
-                </Button>
-              ) : onPress ? (
-                <Button type="button" size="sm" variant="outline" onClick={onPress} className="h-6 px-2 text-[11px]">
-                  Go there
-                </Button>
-              ) : null}
-              {acts.map((one) => (
-                <Button key={one.label} type="button" size="sm" variant="ghost" title={one.title} onClick={one.run} className="h-6 max-w-full truncate px-2 text-[11px]">
-                  {one.words}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-        </div>
+        <Body {...{ id: body, by, state, urgent, where, at, label, detail, quiet, heard, unseen, asksLabel, go, acts }}>{children}</Body>
       ) : null}
     </li>
+  )
+}
+
+/** The whole of an item, under its line: its text, who and where and when, its question, and every act in words, going there first. */
+export function Body({
+  id,
+  by,
+  state,
+  urgent,
+  where,
+  at,
+  label,
+  detail,
+  quiet,
+  heard,
+  unseen,
+  asksLabel,
+  go,
+  acts = [],
+  children,
+}: Pick<RowProps, 'by' | 'state' | 'urgent' | 'at' | 'label' | 'detail' | 'quiet' | 'heard' | 'unseen' | 'asksLabel' | 'go' | 'acts' | 'children'> & { id: string; where: string }) {
+  return (
+    <div id={id} data-body="" className="flex min-w-0 flex-col gap-1 px-1.5 pb-1.5 pl-6 text-xs">
+      {asksLabel ? null : (
+        <p data-full="" className="max-h-48 overflow-y-auto break-words whitespace-pre-wrap">
+          {label}
+        </p>
+      )}
+      {detail ? <p className="text-muted-foreground break-words whitespace-pre-wrap">{detail}</p> : null}
+      <p className="text-muted-foreground text-[11px]" data-byline="">
+        {[`${by} · ${state}${urgent ? ', urgent' : ''}${unseen ? `, ${UNSEEN_SAID}` : ''}`, where, at.exact].filter(Boolean).join(' · ')}
+      </p>
+      {quiet || heard ? (
+        <p className="text-muted-foreground flex items-center gap-1 text-[11px]" data-fresh="">
+          {quiet ? <Unplug className="size-3 shrink-0" aria-hidden /> : null}
+          {quiet || heard}
+        </p>
+      ) : null}
+      {children}
+      {go || acts.length ? (
+        <div className="flex flex-wrap gap-1" data-acts="">
+          {go ? (
+            <Button
+              type="button"
+              size="sm"
+              variant={go.offered ? 'default' : 'outline'}
+              title={go.title}
+              onClick={go.run}
+              data-go-there=""
+              className="h-auto min-h-6 max-w-full min-w-0 shrink px-2 py-0.5 text-left text-[11px] break-words whitespace-normal"
+            >
+              {go.label}
+            </Button>
+          ) : null}
+          {acts.map((one) => (
+            <Button key={one.label} type="button" size="sm" variant="ghost" title={one.title} onClick={one.run} className="h-6 max-w-full truncate px-2 text-[11px]">
+              {one.words}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   )
 }
 

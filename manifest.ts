@@ -58,7 +58,7 @@ export const MANIFEST: Manifest = manifestSchema.parse({
         title: 'Reading it',
         points: [
           'Needs you comes first, across all your projects, urgent before the longest waiting; then Working and Finished.',
-          'Each item is one row: its state, where, who, what and when. One from another project names that project first. The arrow, or Right on the keyboard, opens all of it.',
+          'Each item is one row: its state, where, who, what and when. One from another project names that project first. Press a row to read all of it there, and again to close it.',
           'An item stays when its module is not running: the row says so and when it was last heard, as it may be out of date. It goes when the module says so, or when you dismiss it.',
           'Earlier holds what closed. Open it to see the log, and forget what you no longer want there.',
         ],
@@ -66,10 +66,10 @@ export const MANIFEST: Manifest = manifestSchema.parse({
       {
         title: 'Acting on it',
         points: [
-          'Press a row to go to where it happened.',
+          'Reading a row moves you nowhere and leaves it as it is. Its Go to button goes to where it happened and says where that is; a finished one is then seen, as with Mark as seen.',
           'Answer on a row opens its question: press one of its choices, or type your own reply.',
           'The X dismisses a row; it comes back only if it changes.',
-          'Next in the footer goes to the next thing that needs you, as Alt+Shift+N does.',
+          'Go to next in the footer goes to the next thing that needs you, and says where when you point at it. Alt+Shift+N goes to the next from anywhere.',
         ],
       },
       {

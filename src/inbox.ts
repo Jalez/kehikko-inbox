@@ -322,6 +322,55 @@ export function goTitle(item: Pick<InboxItem, 'where' | 'go'> & Partial<Pick<Inb
   return `${goWords(item) ?? INBOX_GO_LABEL}${where ? ` — ${where}` : ''}. Go back on the kehikko returns you.`
 }
 
+/**
+ * What the host opens for an item of one of its own lists (`kehikko.<list>`) that is about no place;
+ * null for one it goes nowhere for, which is then offered no way there.
+ */
+const HOST_OPENS: Readonly<Record<string, string | null>> = { 'kehikko.settings': 'Settings', 'kehikko.whatsnew': 'What’s new', 'kehikko.notices': null }
+/** The host's list of what its trackers say: its items are gone to as a change, not as a module's. */
+const TRACKER_LIST = 'kehikko.trackers'
+
+/** A finished thing the person has not been to. An offer is closed by taking it, so it is none. */
+export const isUnseen = (item: Pick<InboxItem, 'state' | 'seen' | 'go'>): boolean => item.state === 'done' && !item.seen && !item.go
+/** Said of one in its opened row: reading it here leaves it as it is. */
+export const UNSEEN_SAID = 'not seen yet'
+export const SEE_WORDS = 'Mark as seen'
+export const SEE_TITLE = 'Reading it here does not mark it. Marked, it moves to Earlier'
+
+/** A way to where an item is: the button's words, which say where, and all of what it does. */
+export interface Going {
+  label: string
+  title: string
+}
+
+/**
+ * The one way to an item's place (`inbox.open`): an explicit button, never its row. Its words say where
+ * it goes — the space, its kehikko when that is not this one, another project by name — or that it
+ * opens a page; the module's name for an item that names no place, as the host then shows the module
+ * where it is. Null where the host goes nowhere.
+ */
+export function goingOf(
+  item: Pick<InboxItem, 'module' | 'by' | 'state' | 'seen' | 'where' | 'go' | 'adoptable'> & Partial<Pick<InboxItem, 'place' | 'here'>>,
+  project?: { name: string },
+  mine?: string | null,
+): Going | null {
+  if (item.go) return { label: goWords(item)!, title: goTitle(item, project) }
+  const sees = isUnseen(item) ? ' Marks it as seen.' : ''
+  const opens = HOST_OPENS[item.module]
+  if (opens !== undefined) return opens === null ? null : { label: `Open ${opens}`, title: `Opens ${opens}.${sees}` }
+  /* A change no space names is shown nowhere on a kehikko: the host opens its page. */
+  if (item.adoptable) {
+    return {
+      label: project ? `Go to ${project.name} and open its page` : 'Open its page',
+      title: `${project ? `Goes to ${project.name}, and opens` : 'Opens'} the page it is about: in a module on the kehikko that shows pages, else in your browser.${sees}`,
+    }
+  }
+  const place = placeOf(item, project, mine)
+  const to = [place.leaf || place.project || item.by, place.kehikko && `on ${place.kehikko}`, place.leaf && place.project && `in ${place.project}`].filter(Boolean).join(' ')
+  const there = item.module === TRACKER_LIST ? 'picks the change there, or opens its page where no module there takes it' : `shows ${item.by} there`
+  return { label: `Go to ${to}`, title: `Goes to ${placeWords(place) || item.by}, and ${there}.${sees}` }
+}
+
 export const mutedWords = (count: number): string => `${count} ${count === 1 ? 'module' : 'modules'} muted`
 export const stopWords = (by: string): string => `Stop showing ${by} here`
 export const STOP_TITLE = 'Stops showing this module’s items in your Inbox everywhere; they are still kept, and the foot of the list shows it again'

@@ -1,15 +1,17 @@
 import { BellOff, ChevronDown, ChevronRight, Inbox as InboxIcon } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 
 import type { InboxAdoptionResult, InboxItem, InboxKey, InboxLogResult, InboxNextKey, InboxReadResult, PressValue } from 'kehikot-module-protocol'
 import { Cover, coverFor, useServerStanding } from 'kehikot-module-protocol/client/react'
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 'kehikot-module-protocol/client/ui'
 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ATTENTION, AdoptBar, Mark, Question, Quiet, Ring, Row, SectionHeading, type Answered, type RowAct, type Said } from '@/components/parts'
-import { footerItems } from '@/footer'
+import { ATTENTION, AdoptBar, Body, Mark, Question, Quiet, Ring, Row, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
+import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
 import {
+  SEE_TITLE,
+  SEE_WORDS,
   UNDO_WORDS,
   DEFAULT_FILTER,
   OLD_HOST,
@@ -24,7 +26,9 @@ import {
   emptyWords,
   exactTime,
   findItem,
+  goingOf,
   isNothing,
+  isUnseen,
   fold,
   forgetWords,
   keyOf,
@@ -36,9 +40,8 @@ import {
   heardWords,
   isDismissable,
   quietWords,
-  goTitle,
-  goWords,
   placeOf,
+  placeWords,
   scopeOf,
   seenAllReaches,
   seenAllWords,
@@ -53,6 +56,7 @@ import {
   type Gone,
   type Shown,
 } from '@/inbox'
+import { useReveal } from '@/reveal'
 import { answersNoInbox, inboxApi, isTooOld, sentence, type InboxApi } from '@/wire/inbox-api'
 import { useKehikot, type Host } from '@/wire/use-kehikot'
 
@@ -208,6 +212,8 @@ export function Screen({
   const arranged = useMemo(() => (read ? arrange(read, filter) : null), [read, filter])
   const tally = useMemo(() => (arranged ? tallyOf(arranged) : null), [arranged])
   const next = useMemo(() => (arranged ? nextUp(arranged, last) : null), [arranged, last])
+  const mine = host.project ?? null
+  const nextSaid = next ? (goingOf(next.item, next.project, mine)?.label ?? next.item.label) : null
   /* What the list says now, for a press that arrives between two draws. */
   const listNow = useRef({ arranged, next, where: filter.where })
   listNow.current = { arranged, next, where: filter.where }
@@ -284,7 +290,7 @@ export function Screen({
 
   /* The footer the host draws: the count and Next beside it. */
   const drawsFooter = hosted && host.drawsFooter === true
-  const footerSaid = drawsFooter && !cover ? JSON.stringify(footerItems({ tally, next: next !== null, trouble, where: filter.where, tooOld })) : null
+  const footerSaid = drawsFooter && !cover ? JSON.stringify(footerItems({ tally, next: nextSaid, trouble, where: filter.where, tooOld })) : null
   const { footer } = host
   useEffect(() => {
     if (footerSaid) footer?.(JSON.parse(footerSaid))
@@ -309,7 +315,7 @@ export function Screen({
           </Cover>
         </div>
       ) : small ? (
-        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} onOpen={open} />
+        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} api={api} drafts={drafts.current} mine={mine} onOpen={open} after={after} />
       ) : (
         <>
           <main data-kehikot-scroll className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-1">
@@ -324,7 +330,7 @@ export function Screen({
               </p>
             ) : null}
             {read && arranged ? (
-              <List read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={host.project ?? null} onOpen={open} after={after} setSaid={setSaid} />
+              <List read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} onOpen={open} after={after} setSaid={setSaid} />
             ) : null}
           </main>
           {!drawsFooter && tally ? (
@@ -335,10 +341,10 @@ export function Screen({
                 variant="outline"
                 className="h-6 px-2 text-[11px]"
                 disabled={next === null}
-                title="Go to the next thing that needs you (Alt+Shift+N)"
+                title={nextTitle(nextSaid)}
                 onClick={goNext}
               >
-                Next
+                {NEXT_WORDS}
               </Button>
             </footer>
           ) : null}
@@ -348,16 +354,24 @@ export function Screen({
   )
 }
 
-/** A container one or two rows high: the count, and the top item on one pressable line. */
+/**
+ * A container one or two rows high: the count, and the top item on one line. Pressing it reads it, here,
+ * under the line; it then stays the one shown until it is pressed again or is gone, whatever comes first
+ * in the list meanwhile. Going to it is a button of its own.
+ */
 function Small({
   read,
   arranged,
-  top,
+  top: first,
   trouble,
   said,
   highlight,
   now,
+  api,
+  drafts,
+  mine,
   onOpen,
+  after,
 }: {
   read: InboxReadResult | null
   arranged: Arranged | null
@@ -366,8 +380,19 @@ function Small({
   said: string | null
   highlight: string | null
   now: () => number
+  api: InboxApi
+  drafts: Map<string, string>
+  mine: string | null
   onOpen(key: InboxKey, project?: number): void
+  after: After
 }) {
+  const body = useId()
+  const line = useRef<HTMLDivElement>(null)
+  const [reading, setReading] = useState<string | null>(null)
+  const held = reading && arranged ? ([...arranged.needs, ...arranged.working, ...arranged.finished, ...arranged.project].find((one) => keyOf(one.item, one.project?.id) === reading) ?? null) : null
+  const top = held ?? first
+  const open = held !== null
+  useReveal(line, open)
   if (!read || !arranged) {
     return trouble ? (
       <p role="alert" className="text-destructive truncate px-2 py-1 text-xs">
@@ -388,44 +413,109 @@ function Small({
       ) : null}
     </>
   ) : null
+  const go = top ? goOf(top, mine, onOpen) : undefined
   return (
-    <div className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs" data-small-line="" title={said ?? undefined}>
-      <span className={cn('min-w-0 tabular-nums', top ? 'max-w-[45%] shrink-0 truncate' : 'truncate', tally.needs ? ATTENTION : 'text-muted-foreground')} title={tallySaid(tally)} data-small-count="">
-        {tallySaid(tally)}
-      </span>
-      {top && top.item.go ? (
-        <span className="flex min-w-0 flex-1 items-center gap-1.5" data-key={key} data-highlighted={highlight === key ? '' : undefined}>
-          {mark}
-          <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
-          <span className="min-w-0 flex-1 truncate" title={[top.item.label, quiet].filter(Boolean).join('\n')}>
-            {top.item.label}
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            data-go=""
-            title={goTitle(top.item, top.project)}
-            className="h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px]"
-            onClick={() => onOpen(top.item, top.project?.id)}
-          >
-            {goWords(top.item)}
-          </Button>
+    <main data-kehikot-scroll className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={line} className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs" data-small-line="" title={said ?? undefined}>
+        <span className={cn('min-w-0 tabular-nums', top ? 'max-w-[45%] shrink-0 truncate' : 'truncate', tally.needs ? ATTENTION : 'text-muted-foreground')} title={tallySaid(tally)} data-small-count="">
+          {tallySaid(tally)}
         </span>
-      ) : top ? (
-        <button
-          type="button"
-          data-key={key}
-          data-highlighted={highlight === key ? '' : undefined}
-          title={[`${bySaid(top)}: ${top.item.label}`, quiet].filter(Boolean).join('\n')}
-          className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-1.5 truncate rounded-sm px-1 text-left outline-none focus-visible:ring-[3px]"
-          onClick={() => onOpen(top.item, top.project?.id)}
-        >
-          {mark}
-          <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
-          <span className="min-w-0 flex-1 truncate">{top.item.label}</span>
-        </button>
+        {top ? (
+          <span className="flex min-w-0 flex-1 items-center gap-1.5" data-key={key} data-highlighted={highlight === key ? '' : undefined}>
+            <button
+              type="button"
+              data-row=""
+              aria-expanded={open}
+              aria-controls={open ? body : undefined}
+              title={[`${bySaid(top)}: ${top.item.label}`, quiet].filter(Boolean).join('\n')}
+              className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-1.5 truncate rounded-sm px-1 text-left outline-none focus-visible:ring-[3px]"
+              onClick={() => setReading(open ? null : key)}
+            >
+              {mark}
+              <span className="text-muted-foreground min-w-0 truncate">{bySaid(top)}</span>
+              <span className="min-w-0 flex-1 truncate">{top.item.label}</span>
+              {open ? <ChevronDown className="text-muted-foreground size-3 shrink-0" aria-hidden /> : <ChevronRight className="text-muted-foreground size-3 shrink-0" aria-hidden />}
+            </button>
+            {go?.offered ? (
+              <Button type="button" size="sm" data-go="" title={go.title} className="h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px]" onClick={go.run}>
+                {go.label}
+              </Button>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+      {open && top ? (
+        <Body id={body} {...bodyOf(top, now(), mine)} {...(go ? { go } : {})} acts={[...seeActs(top, api, after), ...dismissActs(top, api, after)]}>
+          {top.item.question ? <AskedOf shown={top} api={api} drafts={drafts} /> : null}
+          {said ? (
+            <p role="status" data-said="" className="text-muted-foreground">
+              {said}
+            </p>
+          ) : null}
+        </Body>
       ) : null}
-    </div>
+    </main>
+  )
+}
+
+/* ---- what a row and the one line draw of an item, the same ---- */
+
+/** The way to an item's place, as the page offers it: never anything but a button's press. */
+const goOf = ({ item, project }: Shown, mine: string | null, onOpen: (key: InboxKey, project?: number) => void): RowGo | undefined => {
+  const going = goingOf(item, project, mine)
+  return going ? { ...going, offered: item.go !== undefined, run: () => onOpen(item, project?.id) } : undefined
+}
+
+const bodyOf = ({ item, project }: Shown, now: number, mine: string | null) => ({
+  by: item.by,
+  state: stateSaid(item),
+  urgent: item.priority === 'urgent',
+  where: placeWords(placeOf(item, project, mine)),
+  at: timeOf(now, item.entered),
+  label: messageSaid(item),
+  ...(item.detail ? { detail: item.detail } : {}),
+  quiet: quietWords(item, now),
+  heard: heardWords(item, now),
+  unseen: isUnseen(item),
+  asksLabel: item.question?.text === item.label,
+})
+
+const keysOf = (items: readonly InboxItem[]): InboxKey[] => items.map(({ module, id }) => ({ module, id }))
+const inProject = (project?: { id: number }) => (project ? { project: project.id } : {})
+
+/** A finished thing read here is marked seen by its own press: opening it never does. */
+const seeActs = ({ item, project }: Shown, api: InboxApi, after: After): RowAct[] =>
+  isUnseen(item) ? [{ label: `mark ${item.label} as seen`, title: SEE_TITLE, words: SEE_WORDS, run: () => void after(api.act({ do: 'seen', keys: keysOf([item]), ...inProject(project) }), 'done') }] : []
+
+const dismissActs = ({ item, project }: Shown, api: InboxApi, after: After): RowAct[] =>
+  isDismissable(item)
+    ? [
+        {
+          icon: 'dismiss',
+          label: `dismiss ${item.label}`,
+          title: 'Dismiss — it returns only if it changes',
+          words: 'Dismiss',
+          run: () => void after(api.act({ do: 'dismiss', keys: keysOf([item]), ...inProject(project) }), 'done'),
+        },
+      ]
+    : []
+
+/** An item's question, with what was typed under it and not sent. */
+function AskedOf({ shown: { item, project }, api, drafts }: { shown: Shown; api: InboxApi; drafts: Map<string, string> }) {
+  const draft = draftKey(item)
+  return (
+    <Question
+      key={draft}
+      question={item.question!}
+      draft={drafts.get(draft) ?? ''}
+      onDraft={(text) => (text ? drafts.set(draft, text) : drafts.delete(draft))}
+      onAnswer={(said) =>
+        api.answer({ module: item.module, id: item.id }, said, project?.id).then(
+          (got): Answered => (got.outcome === 'sent' ? { ok: true } : { ok: false, why: got.why || 'Kehikot did not send it.' }),
+          (error: unknown): Answered => ({ ok: false, why: sentence(error) }),
+        )
+      }
+    />
   )
 }
 
@@ -516,56 +606,31 @@ function List({
   }, [highlight, openRow])
 
   const dismiss = (items: readonly InboxItem[], project?: number) =>
-    void after(api.act({ do: 'dismiss', keys: items.map(({ module, id }) => ({ module, id })), ...(project === undefined ? {} : { project }) }), 'done')
+    void after(api.act({ do: 'dismiss', keys: keysOf(items), ...(project === undefined ? {} : { project }) }), 'done')
   const mute = (item: InboxItem): RowAct[] =>
     item.mutable ? [{ icon: 'mute', label: stopWords(item.by), title: STOP_TITLE, words: stopWords(item.by), run: () => void after(api.use(item.module, false), 'done') }] : []
-  const answer = (item: InboxItem, said: Said, project?: number): Promise<Answered> =>
-    api.answer({ module: item.module, id: item.id }, said, project).then(
-      (got): Answered => (got.outcome === 'sent' ? { ok: true } : { ok: false, why: got.why || 'Kehikot did not send it.' }),
-      (error: unknown): Answered => ({ ok: false, why: sentence(error) }),
-    )
 
-  const row = ({ item, project }: Shown, member = false) => {
+  const row = (shown: Shown, member = false) => {
+    const { item, project } = shown
     const key = keyOf(item, project?.id)
-    const draft = draftKey(item)
+    const { where: _, ...drawn } = bodyOf(shown, now, mine)
+    const go = goOf(shown, mine, onOpen)
     return (
       <Row
         key={`${member ? 'member:' : ''}${key}`}
         rowKey={key}
+        {...drawn}
         mark={<Mark state={item.state} said={item.go ? stateSaid(item) : undefined} urgent={item.priority === 'urgent'} quiet={item.quiet} />}
-        by={item.by}
         {...(item.icon ? { icon: item.icon } : {})}
-        state={stateSaid(item)}
-        label={messageSaid(item)}
-        {...(item.detail ? { detail: item.detail } : {})}
         place={placeOf(item, project, mine)}
-        at={timeOf(now, item.entered)}
-        urgent={item.priority === 'urgent'}
-        quiet={quietWords(item, now)}
-        heard={heardWords(item, now)}
         highlighted={highlight === key}
         open={openRow === key}
         onToggle={(on) => onRow(on ? key : null)}
-        onPress={() => onOpen(item, project?.id)}
         asks={item.question !== undefined && item.question.answered === null}
-        asksLabel={item.question?.text === item.label}
-        {...(item.go ? { go: { label: goWords(item)!, title: goTitle(item, project), run: () => onOpen(item, project?.id) } } : {})}
-        acts={[
-          ...mute(item),
-          ...(isDismissable(item)
-            ? [{ icon: 'dismiss' as const, label: `dismiss ${item.label}`, title: 'Dismiss — it returns only if it changes', words: 'Dismiss', run: () => dismiss([item], project?.id) }]
-            : []),
-        ]}
+        {...(go ? { go } : {})}
+        acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, api, after)]}
       >
-        {item.question ? (
-          <Question
-            key={draft}
-            question={item.question}
-            draft={drafts.get(draft) ?? ''}
-            onDraft={(text) => (text ? drafts.set(draft, text) : drafts.delete(draft))}
-            onAnswer={(said) => answer(item, said, project?.id)}
-          />
-        ) : null}
+        {item.question ? <AskedOf shown={shown} api={api} drafts={drafts} /> : null}
         {item.adoptable || item.after?.said ? (
           <AdoptBar
             item={item}

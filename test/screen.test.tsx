@@ -61,6 +61,10 @@ function show(read: InboxReadResult, extra: Record<string, (params: Record<strin
   return { ...fake, rendered, rerender: (signal: Signal | null) => rendered.rerender(view(signal)) }
 }
 
+const bodyNow = () => within(document.querySelector('[data-body]') as HTMLElement)
+/** Where every fixture's item is, as its button says it. */
+const GO = 'Go to part 1 · Wide · Auth'
+
 /** Open the row of the item labelled so. */
 const expand = async (label: string) => fireEvent.click(await screen.findByRole('button', { name: `More of ${label}` }))
 
@@ -134,10 +138,12 @@ describe('the list', () => {
 })
 
 describe('acts are the person’s presses, with the right params', () => {
-  test('pressing a row goes there; another project’s says which project', async () => {
+  test('going there is a button in the opened row, which says where; another project’s says which project', async () => {
     const { asked } = show(readOf({ items: [item({ id: 'a', label: 'here one' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'there one' })] }] }))
     fireEvent.click(await screen.findByText('here one'))
+    fireEvent.click(bodyNow().getByRole('button', { name: GO }))
     fireEvent.click(screen.getByText('there one'))
+    fireEvent.click(bodyNow().getByRole('button', { name: `${GO} in Other` }))
     await waitFor(() => expect(acts(asked)).toHaveLength(2))
     expect(acts(asked)).toEqual([
       { method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } },
@@ -320,6 +326,8 @@ describe('Next', () => {
     const next = shown.footers.at(-1)!.find((one) => one.id === 'next') as { disabled: string | null; actsOn: string }
     expect(next.disabled).toBeNull()
     expect(next.actsOn).toBe('count')
+    expect((next as unknown as { label: string }).label).toBe('Go to next')
+    expect((next as unknown as { tooltip: string }).tooltip).toStartWith(`${GO}: the next thing in the list that needs you.`)
     act(() => presses.current?.next())
     await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
   })
@@ -332,14 +340,15 @@ describe('Next', () => {
       return found as HTMLElement
     })
     expect(foot.textContent).toContain('1 needs you')
-    fireEvent.click(within(foot).getByRole('button', { name: 'Next' }))
+    expect(within(foot).getByRole('button', { name: 'Go to next' }).title).toStartWith(`${GO}: `)
+    fireEvent.click(within(foot).getByRole('button', { name: 'Go to next' }))
     await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
     expect(shown.footers).toEqual([])
   })
 })
 
 describe('a small container', () => {
-  test('one line: the count and the top item, which goes there when pressed', async () => {
+  test('one line: the count and the top item; a press reads it, going there is its own button', async () => {
     const { asked } = show(readOf({ items: [item({ id: 'a', label: 'pick a branch', by: 'Claude' }), item({ id: 'w', state: 'working', label: 'tests' })] }), {}, { box: { height: 56 } })
     const line = await waitFor(() => {
       const found = document.querySelector('[data-small-line]')
@@ -350,13 +359,73 @@ describe('a small container', () => {
     expect(line.textContent).toContain('Claude · needs you')
     expect(line.textContent).toContain('pick a branch')
     expect(screen.queryByRole('region', { name: 'working' })).toBeNull()
-    fireEvent.click(within(line).getByRole('button'))
+    const press = within(line).getByRole('button')
+    expect(press.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(press)
+    expect(press.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById(press.getAttribute('aria-controls')!)).toBe(document.querySelector('[data-body]') as HTMLElement)
+    expect(acts(asked)).toEqual([])
+    fireEvent.click(press)
+    expect(document.querySelector('[data-body]')).toBeNull()
+    fireEvent.click(press)
+    fireEvent.click(bodyNow().getByRole('button', { name: GO }))
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
   })
 })
 
+describe('reading in a small container', () => {
+  const small = { box: { height: 56 } }
+  const press = async () => within(await waitFor(() => document.querySelector('[data-small-line]') as HTMLElement)).getAllByRole('button')[0]!
+
+  test('the question is answered there, and what was typed is kept', async () => {
+    const { asked } = show(readOf({ items: [item({ id: 'q', question: { text: 'Merge it?', choices: ['Yes'], answered: null } })] }), {}, small)
+    await screen.findByText('item q')
+    fireEvent.click(await press())
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'half' } })
+    fireEvent.click(await press())
+    fireEvent.click(await press())
+    expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).value).toBe('half')
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
+    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', choice: 'Yes' } }]))
+  })
+
+  test('what is read stays the one shown when another comes first; pressed again, the first is back', async () => {
+    let read = readOf({ items: [item({ id: 'a', label: 'reading this' })] })
+    const shown = show(read, { 'inbox.read': () => read }, small)
+    await screen.findByText('reading this')
+    fireEvent.click(await press())
+    read = readOf({ rev: 2, items: [item({ id: 'u', label: 'more pressing', priority: 'urgent' }), item({ id: 'a', label: 'reading this' })] })
+    await act(async () => shown.rerender({ kind: 'changed', next: null, n: 1 }))
+    expect((await press()).textContent).toContain('reading this')
+    expect(bodyNow().getByText('reading this')).toBeTruthy()
+    fireEvent.click(await press())
+    expect((await press()).textContent).toContain('more pressing')
+    expect(document.querySelector('[data-body]')).toBeNull()
+  })
+
+  test('what is read goes: the next one shown is closed, never opened by itself', async () => {
+    let read = readOf({ items: [item({ id: 'a', label: 'reading this' }), item({ id: 'b', label: 'another' })] })
+    const shown = show(read, { 'inbox.read': () => read }, small)
+    await screen.findByText('reading this')
+    fireEvent.click(await press())
+    read = readOf({ rev: 2, items: [item({ id: 'b', label: 'another' })] })
+    await act(async () => shown.rerender({ kind: 'changed', next: null, n: 1 }))
+    expect((await press()).textContent).toContain('another')
+    expect((await press()).getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[data-body]')).toBeNull()
+  })
+
+  test('a declined act is said under what is read', async () => {
+    show(readOf({ items: [item({ id: 'a' })] }), { 'inbox.act': () => ({ outcome: 'declined', changed: 0, why: 'Only your own press.' }) }, small)
+    await screen.findByText('item a')
+    fireEvent.click(await press())
+    fireEvent.click(bodyNow().getByRole('button', { name: 'Dismiss' }))
+    expect((await screen.findByRole('status')).textContent).toBe('Only your own press.')
+  })
+})
+
 describe('a small container across projects', () => {
-  test('its one line is the list’s first, naming its project, and goes there', async () => {
+  test('its one line is the list’s first, naming its project, and its button goes there', async () => {
     const { asked } = show(readOf({ items: [item({ id: 'a', entered: 5_000 })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }], next: { module: 'kehikot.claude', id: 'a' } }), {}, { box: { height: 56 } })
     const line = await waitFor(() => {
       const found = document.querySelector('[data-small-line]')
@@ -366,6 +435,8 @@ describe('a small container across projects', () => {
     expect(line.textContent).toContain('2 need you')
     expect(line.textContent).toContain('Other · Claude · needs you')
     fireEvent.click(within(line).getByRole('button'))
+    expect(acts(asked)).toEqual([])
+    fireEvent.click(bodyNow().getByRole('button', { name: `${GO} in Other` }))
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'o', project: 7 } }]))
   })
 })
@@ -478,6 +549,17 @@ describe('an offer to take the person somewhere (go)', () => {
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.act', params: { do: 'dismiss', keys: [{ module: 'kehikot.codex', id: 'offer:1' }] } }]))
   })
 
+  test('pressing its row only opens it; its button is there too, primary', async () => {
+    const { asked } = show(readOf({ items: [offer()] }))
+    fireEvent.click(await screen.findByText('The failing test is in the auth epic, part 3'))
+    expect(acts(asked)).toEqual([])
+    const there = bodyNow().getByRole('button', { name: 'Take me there' })
+    expect(there.className.split(' ')).toContain('bg-primary')
+    expect(bodyNow().queryByRole('button', { name: 'Mark as seen' })).toBeNull()
+    fireEvent.click(there)
+    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.codex', id: 'offer:1' } }]))
+  })
+
   test('an ordinary item has no Take me there', async () => {
     show(readOf({ items: [item({ id: 'a', label: 'ask' })] }))
     await screen.findByText('ask')
@@ -498,6 +580,9 @@ describe('an offer to take the person somewhere (go)', () => {
       return found as HTMLElement
     })
     expect(line.textContent).toContain('Codex · offers to show you')
+    fireEvent.click(within(line).getByRole('button', { name: /offers to show you/ }))
+    expect(document.querySelector('[data-full]')?.textContent).toBe('The failing test is in the auth epic, part 3')
+    expect(acts(asked)).toEqual([])
     fireEvent.click(within(line).getByRole('button', { name: 'Take me there' }))
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.codex', id: 'offer:1' } }]))
   })
@@ -525,7 +610,7 @@ describe('one row an item', () => {
     }
   })
 
-  test('pressing the row goes there; the chevron opens it, and one is open at a time', async () => {
+  test('pressing the row opens it and again closes it, one open at a time, and goes nowhere; so does its chevron', async () => {
     const { asked } = show(readOf({ items: [item({ id: 'a', label: 'first', detail: 'all of it' }), item({ id: 'b', label: 'second' })] }))
     await expand('first')
     expect(bodies()).toHaveLength(1)
@@ -536,9 +621,60 @@ describe('one row an item', () => {
     await expand('second')
     expect(bodies()).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'More of first' }).getAttribute('aria-expanded')).toBe('false')
+    const row = lineOf('first')
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    expect(row.hasAttribute('aria-controls')).toBe(false)
+    fireEvent.click(row)
+    expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById(row.getAttribute('aria-controls')!)).toBe(bodies()[0] as HTMLElement)
+    expect(bodies()[0]!.textContent).toContain('all of it')
+    expect(screen.getByRole('button', { name: 'More of second' })).toBeTruthy()
+    fireEvent.click(row)
+    expect(bodies()).toEqual([])
+    expect(asked.map((one) => one.method)).toEqual(['inbox.read'])
+  })
+
+  test('no press on any row, in any section, folded, another project’s, asking or finished, asks the host anything', async () => {
+    const many = ['m1', 'm2', 'm3'].map((id) => item({ id, module: 'kehikot.many', by: 'Many' }))
+    const { asked } = show(
+      readOf({
+        items: [asking(), ...many, item({ id: 'p', project: true, label: 'project one' }), item({ id: 'w', state: 'working' }), item({ id: 'd', state: 'done' }), item({ id: 'o', module: 'kehikot.codex', state: 'done', go: {} })],
+        elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'z', label: 'theirs' }), item({ id: 'zd', state: 'done', label: 'theirs done' })] }],
+      }),
+    )
+    await screen.findByText('ask')
+    for (const press of [...document.querySelectorAll<HTMLElement>('[data-row]')]) fireEvent.click(press)
+    /* The fold is open now: its members too. */
+    for (const label of ['m2', 'm3']) fireEvent.click(lineOf(`item ${label}`))
+    expect(bodies()).toHaveLength(1)
+    expect(asked.map((one) => one.method)).toEqual(['inbox.read'])
+    /* A row's press is a native button, so Enter and Space are that press. */
+    for (const press of document.querySelectorAll('[data-row]')) expect([press.tagName, press.getAttribute('type'), press.hasAttribute('aria-expanded')]).toEqual(['BUTTON', 'button', true])
+    /* And nothing that goes there is inside one, or on the line of anything but an offer. */
+    expect(document.querySelectorAll('[data-row] [data-go-there], [data-row] [data-go], [data-line] [data-go-there]')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-line] [data-go]')).toHaveLength(1)
+  })
+
+  test('reading what finished does not mark it seen, and says so; Mark as seen does, with its project', async () => {
+    const { asked } = show(readOf({ items: [item({ id: 'd', state: 'done', label: 'built' }), item({ id: 'a', label: 'ask me' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'zd', state: 'done', label: 'theirs' })] }] }))
+    fireEvent.click(await screen.findByText('built'))
+    expect(bodies()[0]!.querySelector('[data-byline]')!.textContent).toContain('finished, not seen yet')
+    expect(bodyNow().getByRole('button', { name: GO }).title).toContain('Marks it as seen.')
     expect(acts(asked)).toEqual([])
-    fireEvent.click(lineOf('first'))
-    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
+    fireEvent.click(bodyNow().getByRole('button', { name: 'Mark as seen' }))
+    fireEvent.click(screen.getByText('theirs'))
+    fireEvent.click(bodyNow().getByRole('button', { name: 'Mark as seen' }))
+    await waitFor(() =>
+      expect(acts(asked)).toEqual([
+        { method: 'inbox.act', params: { do: 'seen', keys: [{ module: 'kehikot.claude', id: 'd' }] } },
+        { method: 'inbox.act', params: { do: 'seen', keys: [{ module: 'kehikot.claude', id: 'zd' }], project: 7 } },
+      ]),
+    )
+    fireEvent.click(screen.getByText('ask me'))
+    expect(bodyNow().queryByRole('button', { name: 'Mark as seen' })).toBeNull()
+    expect(bodies()[0]!.textContent).not.toContain('not seen yet')
+    /* In words in the body only: no icon of it on the line, by the pointer. */
+    expect([...document.querySelectorAll('[data-act]')].map((one) => one.getAttribute('data-act')).filter((one) => one !== 'dismiss')).toEqual([])
   })
 
   test('a question that is the message is said once in the body', async () => {
@@ -570,7 +706,7 @@ describe('one row an item', () => {
     const { asked } = show(readOf({ items: [item({ id: 'a', label: 'first', mutable: true })] }))
     await expand('first')
     const body = within(bodies()[0] as HTMLElement)
-    expect(body.getByRole('button', { name: 'Go there' })).toBeTruthy()
+    expect(body.getByRole('button', { name: GO })).toBeTruthy()
     expect(body.getByRole('button', { name: 'Stop showing Claude here' })).toBeTruthy()
     fireEvent.click(body.getByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(acts(asked)[0]?.params).toEqual({ do: 'dismiss', keys: [{ module: 'kehikot.claude', id: 'a' }] }))

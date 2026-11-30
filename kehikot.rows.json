@@ -109,7 +109,7 @@
       {
         "kind": "run",
         "id": "next",
-        "label": "Next",
+        "label": "Go to next",
         "agents": false,
         "state": "idle",
         "result": null,
@@ -117,7 +117,7 @@
         "confirm": false,
         "align": "end",
         "optional": false,
-        "tooltip": "Go to the next thing that needs you (Alt+Shift+N)",
+        "tooltip": "Goes to the next thing that needs you. Alt+Shift+N goes to the next from anywhere.",
         "actsOn": "count"
       }
     ]
@@ -178,7 +178,7 @@
       {
         "kind": "run",
         "id": "next",
-        "label": "Next",
+        "label": "Go to next",
         "agents": false,
         "state": "idle",
         "result": null,
@@ -186,7 +186,7 @@
         "confirm": false,
         "align": "end",
         "optional": false,
-        "tooltip": "Go to the next thing that needs you (Alt+Shift+N)",
+        "tooltip": "Go to Errors in Portal: the next thing in the list that needs you. Alt+Shift+N goes to the next from anywhere.",
         "actsOn": "count"
       }
     ]
