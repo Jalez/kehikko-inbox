@@ -68,7 +68,7 @@ export const MANIFEST: Manifest = manifestSchema.parse({
         points: [
           'Reading a row moves you nowhere and leaves it as it is. Its Go to button goes to where it happened and says where that is; a finished one is then seen, as with Mark as seen.',
           'Answer on a row opens its question: press one of its choices, or type your own reply.',
-          'The X dismisses a row; it comes back only if it changes.',
+          'The X dismisses a row; it comes back only if it changes. An opened row can dismiss all its module has in the list. Undo stands at the top until the next one.',
           'Go to next in the footer goes to the next thing that needs you, and says where when you point at it. Alt+Shift+N goes to the next from anywhere.',
         ],
       },
