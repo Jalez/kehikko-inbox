@@ -518,19 +518,20 @@ export interface AdoptOffer {
   hint?: string | null
 }
 
+export const ADOPT_WORDS = 'Adopt…'
 export const UNTRACK_WORDS = "Don't track this"
 export const UNDO_WORDS = 'Undo'
 
 /**
- * What an adoptable item offers (protocol 2.88.0, 2.91.0). The agent of the person's kehikko is the way
- * by default, and where it cannot help yet the press is the fix — never only the picker:
- * - the kehikko's agent (its primary, or its only one): "Adopt with <agent>…";
- * - several there and none primary: "Adopt with an agent…" (the host asks which, and it becomes primary);
+ * What an adoptable item offers (protocol 2.88.0, 2.91.0). One "Adopt…" by default, the same whichever
+ * agent the host's dialog uses (it says which, and asks when several could), and where none can help yet
+ * the press is the fix — never only the picker:
+ * - the kehikko's agent, or several there and none primary: "Adopt…";
  * - an agent module there that needs updating first: "Update <name>…";
  * - no agent module there: "Add an agent module…", with a line saying why.
  * Each is `inbox.adoptWith`; the host takes the person where it leads. The picker ("Choose a space
- * myself…") stays a secondary way. An unambiguous suggestion is still "Add to <space>" in one press,
- * with the agent beside it. Before the host has said (`adoption` null), or from a host that says
+ * myself…") stays a secondary way. An unambiguous suggestion is "Add to <space>" in one press beside
+ * Adopt, and the main press where no agent can help. Before the host has said (`adoption` null), or from a host that says
  * nothing of agents: the picker. Never adopts by itself.
  */
 export function adoptOffer(
@@ -539,8 +540,8 @@ export function adoptOffer(
   if (!adoption) return { primary: { kind: 'pick', label: 'Choose a space…' }, secondary: null }
   let fix: AdoptPress | null = null
   let hint: string | null = null
-  if (adoption.agent) fix = { kind: 'with', label: `Adopt with ${adoption.agent.name}…` }
-  else if ((adoption.taskAgents?.length ?? 0) > 1) fix = { kind: 'with', label: 'Adopt with an agent…' }
+  const agent = adoption.agent !== null || (adoption.taskAgents?.length ?? 0) > 1
+  if (agent) fix = { kind: 'with', label: ADOPT_WORDS }
   else if (adoption.agentsToUpdate?.length) {
     const name = adoption.agentsToUpdate[0]!.name
     fix = { kind: 'with', label: `Update ${name}…` }
@@ -554,6 +555,7 @@ export function adoptOffer(
   const myself: AdoptPress = { kind: 'pick', label: 'Choose a space myself…' }
   if (sure && title) {
     const add: AdoptPress = { kind: 'add', label: `Add to ${title}`, epic: sure.epic, parts: [...sure.parts] }
+    if (fix && agent) return { primary: fix, secondary: add, third: myself, hint }
     return fix ? { primary: add, secondary: fix, third: myself, hint } : { primary: add, secondary: { kind: 'pick', label: 'Another space…' } }
   }
   if (fix) return { primary: fix, secondary: myself, hint }
