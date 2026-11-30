@@ -50,11 +50,18 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
   out when it was last heard, the kehikko, the space's ancestors, the name, the words "not running", the word urgent and then its button, in that order
   (`src/fit.ts`, measured): as little as draws it whole, else as little as gives it 45% of the line. The space, another
   project's name, the icon and the time stay. The place is the host's `place` (names, never
-  ids; `where` from a host before protocol 2.112.0), its kehikko said only when it is not this one. Pressing the row goes there; the
-  chevron, or Right and Left, opens and closes its body: the whole text, the question, every act in
-  words. One body is open at a time; Next opens the row it goes to. A draft reply is kept by its
+  ids; `where` from a host before protocol 2.112.0), its kehikko said only when it is not this one. Pressing the row (or its
+  chevron, or Right) opens its body, and again (or Left) closes it: the whole text, the question, every act in
+  words. Nothing else: no press on a row moves the person or marks it seen. One body is open at a time; Next opens
+  the row it goes to. Opening one scrolls its text into view, but never its controls to where the press was
+  (`src/reveal.ts`). A draft reply is kept by its
   question while the page lives. Urgent has its own shape, and its word where it fits: never colour alone. Attention
   is amber, the same as the host bar's count.
+- **Going there** (`inbox.open`) is a button in the body that says where it goes (`goingOf`): "Go to Errors on Wide
+  in Portal", or "Open its page" for a change no space names, which the host opens in a module that shows pages, else
+  the person's browser. An offer (`go`) keeps its own on the line. What finished is marked seen by the host on going
+  there, on arriving at its place and by Mark as seen in the body; opening a row changes nothing, and the body says
+  "not seen yet".
 - **A module that is not running** takes nothing back: its work can outlive its server. Its items (`quiet`,
   protocol 2.113.0) stay, with their state and every act, and say "last heard 14:05, not running", or "not
   running, may be out of date" where the host says no time: in words on the row where they fit, else as a mark
@@ -67,9 +74,10 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
   (the default, id `everywhere`) / This project (`project`) / This kehikko (`here`). The module's own
   state, kept per container by the client's kept view (`state:keep`). This project and This kehikko
   leave other projects out; one line says how many things need the person there and switches to them.
-- **Footer** (`kehikot.footer`): the count ("2 need you · 1 working") and **Next** beside it. A host
+- **Footer** (`kehikot.footer`): the count ("2 need you · 1 working") and **Go to next** beside it, its tooltip saying where. A host
   that draws no footer gets the same row drawn by the page.
-- **A small container** (under 96 px high): the count and the most pressing item on one pressable line.
+- **A small container** (under 96 px high): the count and the most pressing item on one line; a press
+  reads it under the line, its question and its way there with it, and it stays the one shown until pressed again.
 
 ## Files
 
@@ -77,6 +85,7 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
 - `src/inbox.ts` — the rules, pure: sections, order, folding, words, counts, the small line.
 - `src/header.ts`, `src/footer.ts` — what the module declares to the host.
 - `src/wire/inbox-api.ts` — the six methods over the frame's `request`, and the old-host check.
+- `src/reveal.ts` — how far an opened row scrolls.
 - `src/app.tsx` — the page; `src/components/parts.tsx` — rows, dots, the question card.
 - `doors.ts` — the health check (no store, no MCP door).
 - `kehikot.rows.json` — the header and footer per state, for `kehikot-check-rows` in CI.

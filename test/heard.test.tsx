@@ -181,6 +181,7 @@ describe('a quiet row', () => {
     const row = await rowOf('ask')
     for (const name of ['Answer ask', 'Stop showing Claude here', 'dismiss ask']) expect(within(row).getByRole('button', { name })).toBeTruthy()
     fireEvent.click(screen.getByText('ask'))
+    fireEvent.click(within(body()!).getByRole('button', { name: 'Go to part 1 · Wide · Auth' }))
     await waitFor(() => expect(acts()).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'q' } }]))
   })
 
@@ -219,7 +220,7 @@ describe('a quiet row', () => {
   test('an offer in a small container says it as well', async () => {
     show(readOf({ items: [quiet({ id: 'o', state: 'done', label: 'come see', go: {} })] }), { height: 56 })
     const said = await screen.findByText('come see')
-    expect(said.title).toBe(`come see\n${SAID}`)
+    expect(said.closest('button')!.title).toBe(`Claude · offers to show you: come see\n${SAID}`)
     expect(within(document.querySelector('[data-small-line]') as HTMLElement).getByRole('img', { name: SAID })).toBeTruthy()
   })
 })

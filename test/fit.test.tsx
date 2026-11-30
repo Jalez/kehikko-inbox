@@ -71,7 +71,7 @@ describe('what a line leaves out', () => {
 
 test('each thing that goes is drawn so on the row, and said elsewhere', () => {
   const props: RowProps = {
-    rowKey: 'k', mark: <Mark state="attention" urgent />, by: 'Claude', state: 'needs you', label: 'Which?', urgent: true, quiet: 'last heard 14:05, not running', asks: true, open: false, onToggle() {}, go: { label: 'Go', title: 'Go', run() {} },
+    rowKey: 'k', mark: <Mark state="attention" urgent />, by: 'Claude', state: 'needs you', label: 'Which?', urgent: true, quiet: 'last heard 14:05, not running', asks: true, open: false, onToggle() {}, go: { label: 'Go', title: 'Go', offered: true, run() {} },
     place: { project: '', above: ['Auth'], leaf: 'Errors', kehikko: 'Wide' }, at: { short: 'now', exact: 'x', iso: '' },
   }
   const { container } = render(<ul><Row {...props} /></ul>)

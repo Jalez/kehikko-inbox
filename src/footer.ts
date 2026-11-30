@@ -10,14 +10,19 @@ import { OLD_HOST, nothingNext, tallySaid, type Tally, type Where } from './inbo
 export interface FooterState {
   /** The counts, or null before the first read. */
   tally: Tally | null
-  /** Whether there is something for Next to go to. */
-  next: boolean
+  /** Where Next goes (`goingOf`), in words; null when there is nothing to go to. */
+  next: string | null
   /** What went wrong reading the Inbox, or null. */
   trouble: string | null
   /** How far the list reaches: what "nothing needs you" is said about. All projects by default. */
   where?: Where
   tooOld?: boolean
 }
+
+/** Next says that it goes; its tooltip, where. */
+export const NEXT_WORDS = 'Go to next'
+export const nextTitle = (next: string | null): string =>
+  `${next === null ? 'Goes to the next thing that needs you.' : `${next}: the next thing in the list that needs you.`} Alt+Shift+N goes to the next from anywhere.`
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 
@@ -34,11 +39,11 @@ export function footerItems({ tally, next, trouble, where = 'everywhere', tooOld
   items.push({
     kind: 'run',
     id: 'next',
-    label: 'Next',
+    label: NEXT_WORDS,
     actsOn: 'count',
     align: 'end',
-    disabled: next ? null : cut(nothingNext(where, tally.elsewhere), 120),
-    tooltip: 'Go to the next thing that needs you (Alt+Shift+N)',
+    disabled: next !== null ? null : cut(nothingNext(where, tally.elsewhere), 120),
+    tooltip: cut(nextTitle(next), 240),
   })
   return footerItemsSchema.parse(items)
 }
