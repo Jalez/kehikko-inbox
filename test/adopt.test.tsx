@@ -36,25 +36,28 @@ const adoption = (over: Partial<InboxAdoptionResult> = {}): InboxAdoptionResult 
 describe('what an adoptable item offers', () => {
   const sure = { epic: 'auth', parts: [], why: 'w', sure: true }
   const claude = { module: 'm', name: 'Claude' }
-  test('an unambiguous suggestion is one press, with the agent beside it and the picker after', () => {
+  test('an unambiguous suggestion is one press beside Adopt, and the main one where no agent can help', () => {
     expect(adoptOffer(adoption({ suggested: sure }))).toEqual({ primary: { kind: 'add', label: 'Add to Auth', epic: 'auth', parts: [] }, secondary: { kind: 'pick', label: 'Another space…' } })
     expect(adoptOffer(adoption({ suggested: sure, agent: claude }))).toEqual({
-      primary: { kind: 'add', label: 'Add to Auth', epic: 'auth', parts: [] },
-      secondary: { kind: 'with', label: 'Adopt with Claude…' },
+      primary: { kind: 'with', label: 'Adopt…' },
+      secondary: { kind: 'add', label: 'Add to Auth', epic: 'auth', parts: [] },
       third: { kind: 'pick', label: 'Choose a space myself…' },
       hint: null,
     })
+    const none = adoptOffer(adoption({ suggested: sure, taskAgents: [] }))
+    expect(none.primary.kind).toBe('add')
+    expect(none.secondary).toEqual({ kind: 'with', label: 'Add an agent module…' })
   })
-  test('the kehikko’s agent is the main press; the picker is the other way', () => {
+  test('Adopt is the main press, the same whichever agent; the picker is the other way', () => {
     expect(adoptOffer(adoption({ suggested: { ...sure, sure: false }, agent: claude }))).toEqual({
-      primary: { kind: 'with', label: 'Adopt with Claude…' },
+      primary: { kind: 'with', label: 'Adopt…' },
       secondary: { kind: 'pick', label: 'Choose a space myself…' },
       hint: null,
     })
   })
   test('never only the picker: choose an agent, update one, or add one', () => {
     const two = adoptOffer(adoption({ taskAgents: [{ module: 'a', name: 'A' }, { module: 'b', name: 'B' }] }))
-    expect(two.primary).toEqual({ kind: 'with', label: 'Adopt with an agent…' })
+    expect(two.primary).toEqual({ kind: 'with', label: 'Adopt…' })
     const old = adoptOffer(adoption({ taskAgents: [], agentsToUpdate: [{ module: 'kehikot.claude', name: 'Claude' }] }))
     expect(old.primary).toEqual({ kind: 'with', label: 'Update Claude…' })
     expect(old.hint).toBe('Update Claude to let it find the right space.')
@@ -121,13 +124,13 @@ describe('the row', () => {
     await waitFor(() => expect(asked.find((one) => one.method === 'inbox.adopt')?.params).toEqual({ ...key, epic: 'auth', parts: ['login'] }))
   })
 
-  test('"Adopt with <agent>…" asks the host to open its dialog', async () => {
+  test('"Adopt…" asks the host to open its dialog', async () => {
     const asked = show(readOf({ items: [notice] }), {
       'inbox.adoption': () => adoption({ agent: { module: 'kehikot.claude', name: 'Claude' } }),
       'inbox.adoptWith': () => ({ outcome: 'opened', why: '' }),
     })
     await expand()
-    fireEvent.click(await screen.findByRole('button', { name: 'Adopt with Claude…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Adopt…' }))
     await waitFor(() => expect(asked.find((one) => one.method === 'inbox.adoptWith')?.params).toEqual(key))
   })
 
@@ -144,7 +147,7 @@ describe('the row', () => {
     /* The person added one: the offer read again after the press shows it, no reload. */
     agent = { module: 'kehikot.claude', name: 'Claude' }
     fireEvent.click(await screen.findByRole('button', { name: 'Choose a space myself…' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Adopt with Claude…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Adopt…' }))
     await waitFor(() => expect(asked.filter((one) => one.method === 'inbox.adoptWith')).toHaveLength(2))
   })
 

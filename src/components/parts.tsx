@@ -471,9 +471,9 @@ export function Question({
 }
 
 /**
- * What an item about a change no epic names offers (protocol 2.88.0): "Add to <epic>" in one press when
- * the host's suggestion is unambiguous, "Adopt with <agent>…" when the person picked an agent for
- * Kehikot's own tasks, the epic and part picker otherwise, and "Don't track this". Every press is the
+ * What an item about a change no epic names offers (protocol 2.88.0; `adoptOffer`): "Adopt…", the host's
+ * dialog with the kehikko's agent, "Add to <space>" in one press when the host's suggestion is
+ * unambiguous, the picker otherwise, and "Don't track this". Every press is the
  * person's; nothing here adopts by itself. `after`: what the last act did, with Undo.
  */
 export function AdoptBar({
