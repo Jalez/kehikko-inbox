@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, shortTime, exactTime, messageSaid, initialOf, draftKey, nextUp, nothingNext, scopeOf,
   seenAllReaches, seenAllWords, earlierWords, forgetWords, emptyWords, elsewhereWords, FOLD_FROM, type Shown,
+  answerable, asksOf, goingOf, countOf, questionsSaid,
 } from '../src/inbox.ts'
 import { item, readOf } from './fixtures.ts'
 
@@ -274,5 +275,39 @@ describe('an offer (go)', () => {
     const rows = fold(shown([...many, offer]))
     expect(rows.find((one) => one.head.item.id === 'offer:1')?.members).toHaveLength(1)
     expect(rows.find((one) => one.head.item.id !== 'offer:1')?.members.length).toBe(5)
+  })
+})
+
+describe('questions: the host’s answered here, a module’s in its conversation', () => {
+  const q = { text: 'Uninstall it?', choices: ['Uninstall', 'Not now'], answered: null }
+  test('only the host’s own lists, by exact list and id, are answerable; never by words, prefix or choices', () => {
+    expect(answerable(item({ id: 'retired-installed', module: 'kehikko.modules', question: q }))).toBe(true)
+    expect(answerable(item({ id: 'gh#12', module: 'kehikko.trackers', question: q }))).toBe(true)
+    expect(answerable(item({ id: 'notice:3:2', module: 'kehikko.notices', question: q }))).toBe(true)
+    for (const [module, id] of [['kehikko.modules', 'retired-installed-x'], ['kehikko.modulesx', 'retired-installed'], ['kehikko', 'retired-installed'], ['kehikot.claude', 'retired-installed'], ['kehikko.notices', 'notice:0:1'], ['kehikko.settings', 'x'], ['constructor', 'x'], ['__proto__', 'x']] as const) {
+      expect(answerable(item({ id, module, question: q }))).toBe(false)
+    }
+    expect(answerable(item({ id: 'retired-installed', module: 'kehikko.modules' }))).toBe(false)
+  })
+  test('a module’s question is text, from `asks` or (an older host) from `question`', () => {
+    expect(asksOf(item({ id: 'a', asks: { text: 'Merge?', count: 2 } }))).toEqual({ text: 'Merge?', count: 2 })
+    expect(asksOf(item({ id: 'a', question: { text: 'Merge?', choices: ['Y'], answered: 'Y' } }))).toEqual({ text: 'Merge?', count: 1, answered: 'Y' })
+    expect(asksOf(item({ id: 'retired-installed', module: 'kehikko.modules', question: q }))).toBeNull()
+    expect(asksOf(item({ id: 'a' }))).toBeNull()
+  })
+  test('Go to it is its way there; one conversation folds into one row however many, counted once; an answered one does not count', () => {
+    expect(goingOf(item({ id: 'a', asks: { text: 'Merge?', count: 1 } }))?.label).toBe('Go to it')
+    const t = (id: string, thread: string, extra = {}) => item({ id, asks: { text: id, count: 1, thread }, ...extra })
+    const list = shown([t('a', 'one'), t('b', 'one'), item({ id: 'x' }), t('c', 'two'), t('d', 'one', { module: 'kehikot.codex' })])
+    const rows = fold(list)
+    expect(rows.map((row) => row.members.map((one) => one.item.id))).toEqual([['a', 'b'], ['x'], ['c'], ['d']])
+    expect(rows[0]!.thread).toBe(true)
+    expect(countOf(list)).toBe(4)
+    expect(countOf(shown([item({ id: 'y', asks: { text: 'old', count: 1, answered: 'Yes' } })]))).toBe(0)
+    const elsewhere = fold([{ item: t('a', 'one') }, { item: t('b', 'one'), project: { id: 7, name: 'Other' } }])
+    expect(elsewhere).toHaveLength(2)
+    expect(fold(shown(Array.from({ length: 500 }, (_, i) => t(`q${i}`, 'one'))))).toHaveLength(1)
+    expect(questionsSaid(1)).toBe('1 question')
+    expect(questionsSaid(3)).toBe('3 questions')
   })
 })
