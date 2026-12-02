@@ -25,12 +25,12 @@ draws it on a kehikko instead, under the capability `inbox:person`:
   person's acts. A host takes every one but `seen` only on the person's fresh press in the frame,
   so the page calls them straight from click handlers, never from an effect or a timer. A
   `declined` outcome carries the host's sentence, which the page shows.
-- Questions (protocol 2.119.0): a module's question is `asks` — text, never a control. The row says what · who ·
+- Questions (protocol 2.120.0): a module's question is `asks` — text, never a control. The row says what · who ·
   where with a filled **Go to it** (`inbox.open`) on the line; the body holds the whole question and Dismiss.
   Items sharing `asks.thread` (one conversation) are ONE row, "3 questions", all readable inside, with one Go to
   it and one Dismiss, and count once. Only the host's own questions keep `question` and are answered here
   (`inbox.answer`): `kehikko.modules`/`retired-installed`, `kehikko.trackers`, `kehikko.notices`/`notice:<id>:<rev>`,
-  by exact list and id (`answerable` in `src/inbox.ts`). On a host before 2.119.0 a module's item still carries
+  by exact list and id (`answerable` in `src/inbox.ts`). On a host before 2.120.0 a module's item still carries
   `question`: it is shown as text with Go to it, never answered from here.
 - `kehikot.inbox` from the host: `changed` (read again) and `next` (the person pressed
   Alt+Shift+N in the host: open that item at once — allowed without a press for a few seconds —

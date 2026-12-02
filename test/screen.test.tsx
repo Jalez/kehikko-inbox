@@ -189,7 +189,7 @@ describe('acts are the person’s presses, with the right params', () => {
     const { asked } = show(
       readOf({
         items: [
-          /* From a host before 2.119.0: `question` on a module's item, which is text here too. */
+          /* From a host before 2.120.0: `question` on a module's item, which is text here too. */
           item({ id: 'old', label: 'old way', question: { text: 'Merge it?', choices: ['Yes', 'No'], answered: null } }),
           /* From a host since: `asks`. A module calling itself the host's list name is not the host's either. */
           item({ id: 'new', label: 'new way', asks: { text: 'Rebase it?\n<b>now</b> https://x.example', count: 1 } }),

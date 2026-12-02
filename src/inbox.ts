@@ -84,7 +84,7 @@ export interface Asks {
 }
 
 /**
- * A module's question, as text (`asks`), or null. A host before 2.119.0 sends `question` on a module's
+ * A module's question, as text (`asks`), or null. A host before 2.120.0 sends `question` on a module's
  * item too: that is text here as well — only the host's own are answered from the Inbox.
  */
 export function asksOf(item: Pick<InboxItem, 'module' | 'id' | 'question'> & { asks?: InboxItem['asks'] }): Asks | null {
@@ -528,7 +528,7 @@ export interface Tally {
 
 /**
  * How many things a list is: one conversation's questions count once, as the host's count does, and a
- * question answered from the Inbox before 2.119.0 no longer counts (it says "Answered: …" until withdrawn).
+ * question answered from the Inbox before 2.120.0 no longer counts (it says "Answered: …" until withdrawn).
  */
 export const countOf = (list: readonly Shown[]): number => {
   const threads = new Set<string>()

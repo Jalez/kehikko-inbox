@@ -22,7 +22,7 @@ export const PREFERRED_PORT = 7910
  * The record is the HOST's: what modules report with `activity.set`, kept per project. This
  * module keeps nothing of its own. It reads that record (`inbox.read`, `inbox.log`) and, on the
  * person's press, acts on it for them (`inbox.act`, `inbox.answer` for the host's own questions only since
- * protocol 2.119.0, `inbox.open`, `inbox.use`) and the
+ * protocol 2.120.0, `inbox.open`, `inbox.use`) and the
  * project's notice board (`inbox.notices` and its acts, protocol 2.114.0) — all under `inbox:person` (protocol 2.79.0). `state:keep` is for the kept view: the header's
  * two switches and the scroll position, per container.
  */
