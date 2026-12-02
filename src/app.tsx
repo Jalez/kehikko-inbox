@@ -11,6 +11,11 @@ import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/componen
 import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
 import {
+  answerable,
+  asksOf,
+  countOf,
+  questionsSaid,
+  type Asks,
   SEE_TITLE,
   SEE_WORDS,
   UNDO_WORDS,
@@ -58,6 +63,7 @@ import {
   topOf,
   type Arranged,
   type Filter,
+  type Folded,
   type Gone,
   type Shown,
 } from '@/inbox'
@@ -471,7 +477,7 @@ function Small({
       </div>
       {open && top ? (
         <Body id={body} {...bodyOf(top, now(), mine)} {...(go ? { go } : {})} acts={[...seeActs(top, api, after), ...dismissActs(top, (items, project) => void after(api.act({ do: 'dismiss', keys: keysOf(items), ...(project === undefined ? {} : { project }) }), 'done'))]}>
-          {top.item.question ? <AskedOf shown={top} api={api} drafts={drafts} /> : null}
+          <QuestionOf shown={top} api={api} drafts={drafts} />
           {top.item.notice ? <Proposal item={top.item} {...(top.project ? { project: top.project.id } : {})} api={api} mine={board} names={names} now={now()} drafts={drafts} /> : null}
           {said ? (
             <p role="status" data-said="" className="text-muted-foreground">
@@ -489,7 +495,8 @@ function Small({
 /** The way to an item's place, as the page offers it: never anything but a button's press. */
 const goOf = ({ item, project }: Shown, mine: string | null, onOpen: (key: InboxKey, project?: number) => void): RowGo | undefined => {
   const going = goingOf(item, project, mine)
-  return going ? { ...going, offered: item.go !== undefined, run: () => onOpen(item, project?.id) } : undefined
+  /* An offer, or a module's question: going there is what the item is for, so a primary button on the line. */
+  return going ? { ...going, offered: item.go !== undefined || asksOf(item) !== null, run: () => onOpen(item, project?.id) } : undefined
 }
 
 const bodyOf = ({ item, project }: Shown, now: number, mine: string | null) => ({
@@ -504,7 +511,7 @@ const bodyOf = ({ item, project }: Shown, now: number, mine: string | null) => (
   heard: heardWords(item, now),
   unseen: isUnseen(item),
   /* A notice's whole text stands in the body, where its label may be cut. */
-  asksLabel: item.question?.text === item.label || item.notice !== undefined,
+  asksLabel: item.question?.text === item.label || asksOf(item)?.text === item.label || item.notice !== undefined,
 })
 
 const keysOf = (items: readonly InboxItem[]): InboxKey[] => items.map(({ module, id }) => ({ module, id }))
@@ -529,7 +536,40 @@ const dismissActs = ({ item, project }: Shown, dismiss: Dismiss): RowAct[] =>
       ]
     : []
 
-/** An item's question, with what was typed under it and not sent. */
+/**
+ * What an item asks, in its body: the host's own question with its controls (`answerable`); a module's
+ * as text only, answered in its conversation (Go to it is the row's button); otherwise nothing.
+ */
+function QuestionOf({ shown, api, drafts }: { shown: Shown; api: InboxApi; drafts: Map<string, string> }) {
+  if (answerable(shown.item)) return <AskedOf shown={shown} api={api} drafts={drafts} />
+  const asks = asksOf(shown.item)
+  return asks ? <AsksText asks={[asks]} /> : null
+}
+
+/** A conversation's questions, whole and as text: no choices, no reply field. The person answers there. */
+function AsksText({ asks }: { asks: readonly Asks[] }) {
+  return (
+    <div data-asks="" className="flex min-w-0 flex-col gap-1">
+      {asks.map((one, at) => (
+        <div key={at} className="flex min-w-0 flex-col gap-0.5">
+          <p data-asks-text="" className="max-h-48 overflow-y-auto text-xs leading-snug break-words whitespace-pre-wrap">
+            {one.text}
+          </p>
+          {one.answered !== undefined ? (
+            <p data-answered="" className="text-muted-foreground text-xs break-words whitespace-pre-wrap">
+              Answered: {one.answered}
+            </p>
+          ) : null}
+        </div>
+      ))}
+      <p data-asks-there="" className="text-muted-foreground text-[11px]">
+        Answer it in its conversation: Go to it takes you there.
+      </p>
+    </div>
+  )
+}
+
+/** The host's own question, with what was typed under it and not sent. */
 function AskedOf({ shown: { item, project }, api, drafts }: { shown: Shown; api: InboxApi; drafts: Map<string, string> }) {
   const draft = draftKey(item)
   return (
@@ -677,11 +717,11 @@ function List({
         highlighted={highlight === key}
         open={openRow === key}
         onToggle={(on) => onRow(on ? key : null)}
-        asks={item.question !== undefined && item.question.answered === null}
+        asks={answerable(item) && item.question!.answered === null}
         {...(go ? { go } : {})}
         acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, dismiss), ...dismissAll(shown)]}
       >
-        {item.question ? <AskedOf shown={shown} api={api} drafts={drafts} /> : null}
+        <QuestionOf shown={shown} api={api} drafts={drafts} />
         {item.notice ? <Proposal item={item} {...(project ? { project: project.id } : {})} api={api} mine={board} names={names} now={now} drafts={drafts} /> : null}
         {item.adoptable || item.after?.said ? (
           <AdoptBar
@@ -711,10 +751,51 @@ function List({
     )
   }
 
+  /**
+   * One conversation's questions as ONE row: "3 questions", every one readable in its body, oldest
+   * first, one Go to it (the newest's; the host clears all of them that were open at the press once it
+   * landed) and one Dismiss for all of them.
+   */
+  const threadRow = (group: Folded) => {
+    const shown = group.head
+    const { item, project } = shown
+    const key = group.key
+    const { where: _, ...drawn } = bodyOf(shown, now, mine)
+    const go = goOf(shown, mine, onOpen)
+    const members = [...group.members].sort((a, b) => a.item.entered - b.item.entered)
+    const count = Math.max(members.length, item.asks?.count ?? 1)
+    const all = members.map((one) => one.item)
+    return (
+      <Row
+        key={key}
+        rowKey={key}
+        {...drawn}
+        label={`${questionsSaid(count)}: ${messageSaid(item)}`}
+        asksLabel={false}
+        mark={<Mark state={item.state} urgent={members.some((one) => one.item.priority === 'urgent')} quiet={item.quiet} />}
+        {...(item.icon ? { icon: item.icon } : {})}
+        place={placeOf(item, project, mine)}
+        highlighted={members.some((one) => highlight === keyOf(one.item, one.project?.id))}
+        open={openRow === key || members.some((one) => openRow === keyOf(one.item, one.project?.id))}
+        onToggle={(on) => onRow(on ? key : null)}
+        {...(go ? { go } : {})}
+        acts={[
+          ...mute(item),
+          ...(all.every((one) => isDismissable(one))
+            ? [{ icon: 'dismiss' as const, label: `dismiss ${questionsSaid(all.length)} from ${item.by}`, title: 'Dismiss these questions — each returns only if it changes', words: 'Dismiss', run: () => dismiss(all, project?.id) }]
+            : []),
+        ]}
+      >
+        <AsksText asks={members.map((one) => asksOf(one.item)).filter((one): one is Asks => one !== null)} />
+      </Row>
+    )
+  }
+
   const folded = (list: readonly Shown[]) =>
     fold(list).flatMap((group) => {
       const { item: head, project } = group.head
       if (group.members.length === 1) return [row(group.head)]
+      if (group.thread) return [threadRow(group)]
       /* A fold never hides the row that is open: another of its module arriving must not close it, and Next may go inside. */
       const holdsOpen = group.members.some((one) => keyOf(one.item, one.project?.id) === openRow)
       const open = unfolded.has(group.key) || holdsOpen
@@ -849,7 +930,7 @@ function List({
 
       {arranged.needs.length ? (
         <section aria-label="needs you" data-section="needs">
-          <SectionHeading count={arranged.needs.length}>Needs you</SectionHeading>
+          <SectionHeading count={countOf(arranged.needs)}>Needs you</SectionHeading>
           <ul>{folded(arranged.needs)}</ul>
         </section>
       ) : null}

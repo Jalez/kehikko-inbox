@@ -177,12 +177,13 @@ describe('a quiet row', () => {
     await waitFor(() => expect(acts()).toEqual([{ method: 'inbox.act', params: { do: 'dismiss', keys: [{ module: 'kehikot.claude', id: 'wq' }] } }]))
   })
 
-  test('every act stays: going there, answering, stopping to show it', async () => {
+  test('every act stays: going to its conversation, stopping to show it', async () => {
     const { acts } = show(readOf({ items: [quiet({ id: 'q', label: 'ask', mutable: true, question: { text: 'Go?', choices: ['Yes'], answered: null } })] }))
     const row = await rowOf('ask')
-    for (const name of ['Answer ask', 'Stop showing Claude here', 'dismiss ask']) expect(within(row).getByRole('button', { name })).toBeTruthy()
+    for (const name of ['Go to it', 'Stop showing Claude here', 'dismiss ask']) expect(within(row).getAllByRole('button', { name }).length).toBeGreaterThan(0)
+    expect(within(row).queryByRole('button', { name: 'Answer ask' })).toBeNull()
     fireEvent.click(screen.getByText('ask'))
-    fireEvent.click(within(body()!).getByRole('button', { name: 'Go to part 1 · Wide · Auth' }))
+    fireEvent.click(within(body()!).getByRole('button', { name: 'Go to it' }))
     await waitFor(() => expect(acts()).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'q' } }]))
   })
 

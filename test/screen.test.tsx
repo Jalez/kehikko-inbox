@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { createRef } from 'react'
 
 import { HostRefused } from 'kehikot-module-protocol/client'
-import type { FooterItemInput, HeaderItemInput, InboxReadResult } from 'kehikot-module-protocol'
+import type { FooterItemInput, HeaderItemInput, InboxItem, InboxReadResult } from 'kehikot-module-protocol'
 
 import { Screen, type Presses, type Signal } from '../src/app.tsx'
 import { DEFAULT_FILTER, OLD_HOST, type Filter } from '../src/inbox.ts'
@@ -67,6 +67,10 @@ const GO = 'Go to part 1 · Wide · Auth'
 
 /** Open the row of the item labelled so. */
 const expand = async (label: string) => fireEvent.click(await screen.findByRole('button', { name: `More of ${label}` }))
+
+/** One of the host's own questions, the only kind answered from the Inbox: a retired module's uninstall. */
+const hostAsk = (over: Partial<InboxItem>) => item({ module: 'kehikko.modules', id: 'retired-installed', by: 'Kehikot', ...over })
+const HOST_KEY = { module: 'kehikko.modules', id: 'retired-installed' }
 
 const acts = (asked: { method: string; params: Record<string, unknown> }[]) => asked.filter((one) => one.method !== 'inbox.read' && one.method !== 'inbox.log' && one.method !== 'inbox.notices')
 
@@ -158,11 +162,11 @@ describe('acts are the person’s presses, with the right params', () => {
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.act', params: { do: 'dismiss', keys: [{ module: 'kehikot.claude', id: 'a' }] } }]))
   })
 
-  test('a question: whole, its choices and a reply; answered says so', async () => {
+  test('the host’s own question: whole, its choices and a reply; answered says so', async () => {
     const { asked } = show(
       readOf({
         items: [
-          item({ id: 'q', question: { text: 'Merge it?\nIt is green.', choices: ['Yes', 'No'], answered: null } }),
+          hostAsk({ label: 'item q', question: { text: 'Merge it?\nIt is green.', choices: ['Yes', 'No'], answered: null } }),
           item({ id: 'done-q', module: 'kehikot.codex', question: { text: 'Old?', choices: [], answered: 'Yes' } }),
         ],
       }),
@@ -171,14 +175,63 @@ describe('acts are the person’s presses, with the right params', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Answer item q' }))
     expect((await screen.findByText(/Merge it\?/)).textContent).toBe('Merge it?\nIt is green.')
     fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
-    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', choice: 'Yes' } }]))
+    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { ...HOST_KEY, choice: 'Yes' } }]))
     const reply = screen.getAllByLabelText('Your answer')[0]!
     fireEvent.change(reply, { target: { value: 'Rebase first' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Send' })[0]!)
-    await waitFor(() => expect(acts(asked)[1]).toEqual({ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', answer: 'Rebase first' } }))
+    await waitFor(() => expect(acts(asked)[1]).toEqual({ method: 'inbox.answer', params: { ...HOST_KEY, answer: 'Rebase first' } }))
     expect(screen.queryByRole('button', { name: 'Answer item done-q' })).toBeNull()
     await expand('item done-q')
     expect(screen.getByText('Answered: Yes')).toBeTruthy()
+  })
+
+  test('a module’s question is text with Go to it: no choices, no reply, never answered from here', async () => {
+    const { asked } = show(
+      readOf({
+        items: [
+          /* From a host before 2.120.0: `question` on a module's item, which is text here too. */
+          item({ id: 'old', label: 'old way', question: { text: 'Merge it?', choices: ['Yes', 'No'], answered: null } }),
+          /* From a host since: `asks`. A module calling itself the host's list name is not the host's either. */
+          item({ id: 'new', label: 'new way', asks: { text: 'Rebase it?\n<b>now</b> https://x.example', count: 1 } }),
+          item({ id: 'retired-installed', module: 'kehikko.modulesx', label: 'look-alike', question: { text: 'Uninstall?', choices: ['Uninstall'], answered: null } }),
+        ],
+      }),
+    )
+    await screen.findByText('old way')
+    expect(screen.queryByRole('button', { name: /^Answer / })).toBeNull()
+    for (const label of ['old way', 'new way', 'look-alike']) {
+      await expand(label)
+      expect(document.querySelector('[data-asks-text]')).not.toBeNull()
+      expect(screen.queryByLabelText('Your answer')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Uninstall' })).toBeNull()
+      if (label === 'new way') {
+        expect(document.querySelector('[data-asks-text]')!.textContent).toBe('Rebase it?\n<b>now</b> https://x.example')
+        expect(document.querySelector('[data-asks] b, [data-asks] a')).toBeNull()
+      }
+    }
+    fireEvent.click(within(screen.getAllByText('old way')[0]!.closest('li')!).getAllByRole('button', { name: 'Go to it' })[0]!)
+    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'old' } }]))
+    expect(asked.some((one) => one.method === 'inbox.answer')).toBe(false)
+  })
+
+  test('one conversation’s questions are one row: all readable inside, one Go to it, one Dismiss, counted once', async () => {
+    const asks = (id: string, text: string, entered: number) => item({ id, label: text, entered, asks: { text, count: 3, thread: 't1' } })
+    const { asked } = show(readOf({ items: [asks('a', 'First?', 1_000), asks('b', 'Second?', 3_000), asks('c', 'Third?', 2_000), item({ id: 'z', module: 'kehikot.codex', label: 'other' })] }))
+    /* The newest is the row's message, and the tally counts the conversation once. */
+    const label = await screen.findByText('3 questions: Second?')
+    expect(document.querySelectorAll('li[data-key]')).toHaveLength(2)
+    expect(screen.getByRole('region', { name: 'needs you' }).querySelector('h3')?.textContent).toContain('2')
+    fireEvent.click(label)
+    expect([...document.querySelectorAll('[data-asks-text]')].map((one) => one.textContent)).toEqual(['First?', 'Third?', 'Second?'])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Go to it' })[0]!)
+    fireEvent.click(screen.getByRole('button', { name: 'dismiss 3 questions from Claude' }))
+    await waitFor(() =>
+      expect(acts(asked)).toEqual([
+        { method: 'inbox.open', params: { module: 'kehikot.claude', id: 'b' } },
+        { method: 'inbox.act', params: { do: 'dismiss', keys: ['a', 'c', 'b'].map((id) => ({ module: 'kehikot.claude', id })) } },
+      ]),
+    )
   })
 
   test('a declined act says the host’s sentence', async () => {
@@ -188,7 +241,7 @@ describe('acts are the person’s presses, with the right params', () => {
   })
 
   test('an unsent answer says why', async () => {
-    show(readOf({ items: [item({ id: 'q', question: { text: 'Go?', choices: ['Go'], answered: null } })] }), { 'inbox.answer': () => ({ outcome: 'declined', why: 'The session is gone.' }) })
+    show(readOf({ items: [hostAsk({ label: 'item q', question: { text: 'Go?', choices: ['Go'], answered: null } })] }), { 'inbox.answer': () => ({ outcome: 'declined', why: 'The session is gone.' }) })
     await expand('item q')
     fireEvent.click(await screen.findByRole('button', { name: 'Go' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Not sent: The session is gone.')
@@ -227,7 +280,7 @@ describe('acts are the person’s presses, with the right params', () => {
   })
 
   test('another project’s row: answered and dismissed with its project; a folded one dismisses its project’s only', async () => {
-    const q = item({ id: 'q', label: 'ask', question: { text: 'Go?', choices: ['Yes'], answered: null } })
+    const q = hostAsk({ label: 'ask', question: { text: 'Go?', choices: ['Yes'], answered: null } })
     const many = ['m1', 'm2', 'm3'].map((id) => item({ id, module: 'kehikot.many', by: 'Many' }))
     const { asked } = show(readOf({ items: [item({ id: 'mine', module: 'kehikot.many', by: 'Many' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [q, ...many] }] }))
     await expand('ask')
@@ -236,8 +289,8 @@ describe('acts are the person’s presses, with the right params', () => {
     fireEvent.click(screen.getByRole('button', { name: 'dismiss 3 from Many in Other' }))
     await waitFor(() =>
       expect(acts(asked)).toEqual([
-        { method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', choice: 'Yes', project: 7 } },
-        { method: 'inbox.act', params: { do: 'dismiss', keys: [{ module: 'kehikot.claude', id: 'q' }], project: 7 } },
+        { method: 'inbox.answer', params: { ...HOST_KEY, choice: 'Yes', project: 7 } },
+        { method: 'inbox.act', params: { do: 'dismiss', keys: [HOST_KEY], project: 7 } },
         { method: 'inbox.act', params: { do: 'dismiss', keys: ['m1', 'm2', 'm3'].map((id) => ({ module: 'kehikot.many', id })), project: 7 } },
       ]),
     )
@@ -377,8 +430,8 @@ describe('reading in a small container', () => {
   const small = { box: { height: 56 } }
   const press = async () => within(await waitFor(() => document.querySelector('[data-small-line]') as HTMLElement)).getAllByRole('button')[0]!
 
-  test('the question is answered there, and what was typed is kept', async () => {
-    const { asked } = show(readOf({ items: [item({ id: 'q', question: { text: 'Merge it?', choices: ['Yes'], answered: null } })] }), {}, small)
+  test('the host’s question is answered there, and what was typed is kept', async () => {
+    const { asked } = show(readOf({ items: [hostAsk({ label: 'item q', question: { text: 'Merge it?', choices: ['Yes'], answered: null } })] }), {}, small)
     await screen.findByText('item q')
     fireEvent.click(await press())
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'half' } })
@@ -386,7 +439,7 @@ describe('reading in a small container', () => {
     fireEvent.click(await press())
     expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).value).toBe('half')
     fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
-    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', choice: 'Yes' } }]))
+    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { ...HOST_KEY, choice: 'Yes' } }]))
   })
 
   test('what is read stays the one shown when another comes first; pressed again, the first is back', async () => {
@@ -589,7 +642,7 @@ describe('an offer to take the person somewhere (go)', () => {
 })
 
 describe('one row an item', () => {
-  const asking = (over = {}) => item({ id: 'q', label: 'ask', question: { text: 'Merge it?', choices: ['Yes', 'No'], answered: null }, ...over })
+  const asking = (over = {}) => hostAsk({ label: 'ask', question: { text: 'Merge it?', choices: ['Yes', 'No'], answered: null }, ...over })
   const bodies = () => [...document.querySelectorAll('[data-body]')]
   const lineOf = (label: string) => screen.getAllByText(label).find((one) => one.hasAttribute('data-label'))!.closest('button')!
 

@@ -1,4 +1,4 @@
-import { INBOX_GO_LABEL, type InboxAdoptionResult, type InboxItem, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
+import { INBOX_GO_LABEL, INBOX_GO_TO_LABEL, type InboxAdoptionResult, type InboxItem, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
 
 /**
  * The Inbox's rules, pure: which item goes in which section and in what order, what a row says,
@@ -56,6 +56,49 @@ export const stateSaid = (item: Pick<InboxItem, 'state' | 'says'> & { go?: Inbox
 
 /** The words on an item's go button: the host's `label`, else "Take me there". Text only. */
 export const goWords = (item: Pick<InboxItem, 'go'>): string | null => (item.go ? item.go.label || INBOX_GO_LABEL : null)
+
+/* ---- questions: the host's own are answered here; a module's in its conversation ---- */
+
+/**
+ * The host's own questions, the only ones answered from the Inbox: the list, exactly, and the item's
+ * id. A retired module's Uninstall / Not now, a tracker item's adoption (its own bar), a proposed
+ * notice's Keep / Decline (its own controls). The host's `HOST_QUESTIONS` says the same; this table is
+ * what a page on a host before it goes by, where a module's item may still carry `question`.
+ */
+const HOST_ANSWERS: Readonly<Record<string, RegExp>> = {
+  'kehikko.modules': /^retired-installed$/,
+  'kehikko.trackers': /./,
+  'kehikko.notices': /^notice:[1-9]\d{0,14}:[1-9]\d{0,14}$/,
+}
+
+/** Whether the item's `question` is one of the host's own, answered here. Never by words, choices or prefix. */
+export const answerable = (item: Pick<InboxItem, 'module' | 'id' | 'question'>): boolean =>
+  item.question !== undefined && Object.hasOwn(HOST_ANSWERS, item.module) && HOST_ANSWERS[item.module]!.test(item.id)
+
+/** What a module's question is in the Inbox: text, answered in its conversation. */
+export interface Asks {
+  text: string
+  count: number
+  answered?: string
+  thread?: string
+}
+
+/**
+ * A module's question, as text (`asks`), or null. A host before 2.120.0 sends `question` on a module's
+ * item too: that is text here as well — only the host's own are answered from the Inbox.
+ */
+export function asksOf(item: Pick<InboxItem, 'module' | 'id' | 'question'> & { asks?: InboxItem['asks'] }): Asks | null {
+  if (item.asks) return item.asks
+  if (!item.question || answerable(item)) return null
+  return { text: item.question.text, count: 1, ...(item.question.answered !== null ? { answered: item.question.answered } : {}) }
+}
+
+/** How many questions a conversation's row holds, in words. */
+export const questionsSaid = (count: number): string => (count === 1 ? '1 question' : `${count} questions`)
+
+/** The tooltip of Go to it: where it goes, and that the answer is given there. */
+export const goToTitle = (where: string): string =>
+  `Goes to the conversation${where ? ` — ${where}` : ''}, at the question where its program allows. Answer it there; Go back on the kehikko returns you.`
 
 const PRIORITY_RANK: Record<InboxItem['priority'], number> = { urgent: 0, normal: 1, low: 2 }
 
@@ -168,10 +211,15 @@ export interface Folded {
   head: Shown
   members: Shown[]
   key: string
+  /** One conversation's questions (`asks.thread`): ONE row, every question inside it, one Go to it. */
+  thread?: true
 }
 
 /** What several rows say alike: the same of one module with the same second line, asking nothing of their own. Null for one that stands alone. */
-const alikeOf = ({ item }: Shown): string | null => (item.detail && !item.question && !item.says && !item.go ? `${item.state}\u0001${item.detail}` : null)
+const alikeOf = ({ item }: Shown): string | null => (item.detail && !item.question && !item.asks && !item.says && !item.go ? `${item.state}\u0001${item.detail}` : null)
+
+/** The one conversation a question is of, by the host's key, within its module and project; null for none. */
+const threadOf = ({ item, project }: Shown): string | null => (item.asks?.thread ? `${project?.id ?? ''}\u0001${item.module}\u0001${item.asks.thread}` : null)
 
 /**
  * One module's repeats in a section folded into one row, in the order of their first member: a
@@ -184,8 +232,8 @@ export function fold(list: readonly Shown[]): Folded[] {
     const count = new Map<string, number>()
     for (const one of list) {
       const at = key(one)
-      /* An offer to take the person somewhere is its own row, never folded: its button is the point. */
-      if (at !== null && !one.item.go) count.set(at, (count.get(at) ?? 0) + 1)
+      /* An offer to take the person somewhere is its own row, never folded: its button is the point. So is a conversation's question. */
+      if (at !== null && !one.item.go && threadOf(one) === null) count.set(at, (count.get(at) ?? 0) + 1)
     }
     return count
   }
@@ -200,6 +248,20 @@ export function fold(list: readonly Shown[]): Folded[] {
   const rows: Folded[] = []
   const at = new Map<string, Folded>()
   for (const one of list) {
+    /* A conversation's questions are one row wherever they stand, however many: the newest is its head. */
+    const thread = threadOf(one)
+    if (thread !== null) {
+      const there = at.get(`thread:${thread}`)
+      if (there) {
+        there.members.push(one)
+        if (one.item.entered > there.head.item.entered) there.head = one
+        continue
+      }
+      const row: Folded = { head: one, members: [one], key: `thread:${thread}`, thread: true }
+      at.set(`thread:${thread}`, row)
+      rows.push(row)
+      continue
+    }
     const group = groupOf(one)
     if (one.item.go || group === null) {
       rows.push({ head: one, members: [one], key: keyOf(one.item, one.project?.id) })
@@ -385,11 +447,15 @@ export interface Going {
  * where it is. Null where the host goes nowhere.
  */
 export function goingOf(
-  item: Pick<InboxItem, 'module' | 'by' | 'state' | 'seen' | 'where' | 'go' | 'adoptable'> & Partial<Pick<InboxItem, 'place' | 'here'>>,
+  item: Pick<InboxItem, 'module' | 'by' | 'state' | 'seen' | 'where' | 'go' | 'adoptable'> & Partial<Pick<InboxItem, 'place' | 'here' | 'id' | 'question' | 'asks'>>,
   project?: { name: string },
   mine?: string | null,
 ): Going | null {
   if (item.go) return { label: goWords(item)!, title: goTitle(item, project) }
+  /* A module's question is answered in its conversation: Go to it takes the person there. */
+  if (item.id !== undefined && asksOf({ module: item.module, id: item.id, question: item.question, asks: item.asks }) !== null) {
+    return { label: INBOX_GO_TO_LABEL, title: goToTitle(placeWords(placeOf(item, project, mine)) || item.where) }
+  }
   const sees = isUnseen(item) ? ' Marks it as seen.' : ''
   const opens = HOST_OPENS[item.module]
   if (opens !== undefined) return opens === null ? null : { label: `Open ${opens}`, title: `Opens ${opens}.${sees}` }
@@ -460,10 +526,26 @@ export interface Tally {
   notices?: number
 }
 
+/**
+ * How many things a list is: one conversation's questions count once, as the host's count does, and a
+ * question answered from the Inbox before 2.120.0 no longer counts (it says "Answered: …" until withdrawn).
+ */
+export const countOf = (list: readonly Shown[]): number => {
+  const threads = new Set<string>()
+  let alone = 0
+  for (const one of list) {
+    if (asksOf(one.item)?.answered !== undefined) continue
+    const thread = threadOf(one)
+    if (thread === null) alone += 1
+    else threads.add(thread)
+  }
+  return alone + threads.size
+}
+
 export function tallyOf(arranged: Arranged): Tally {
   const project = sectionsOf(arranged.project)
   return {
-    needs: arranged.needs.length + project.needs.length,
+    needs: countOf(arranged.needs) + countOf(project.needs),
     working: arranged.working.length + project.working.length,
     finished: arranged.finished.length + project.finished.length,
     elsewhere: arranged.elsewhere,
