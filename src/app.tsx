@@ -58,6 +58,9 @@ import {
   scopeOf,
   seenAllReaches,
   seenAllWords,
+  seenOnUnfold,
+  finishedFoldWords,
+  FINISHED_FOLD_TITLE,
   shortTime,
   stateSaid,
   stopWords,
@@ -235,7 +238,8 @@ export function Screen({
   const names = useMemo(() => spaceNames(placesOf(read, board.board)), [read, board.board])
   const notices = filter.show === 'all' && board.board ? shownNotices(board.board.notices, filter.where).shown.length : 0
 
-  const arranged = useMemo(() => (read ? arrange(read, filter) : null), [read, filter])
+  /* What finished a day ago and nobody went to is Earlier's, read at each new record (`finishedLongAgo`). */
+  const arranged = useMemo(() => (read ? arrange(read, filter, now()) : null), [read, filter])
   const tally = useMemo(() => (arranged ? { ...tallyOf(arranged), ...(notices ? { notices } : {}) } : null), [arranged, notices])
   const next = useMemo(() => (arranged ? nextUp(arranged, last) : null), [arranged, last])
   const mine = host.project ?? null
@@ -641,6 +645,25 @@ function List({
 }) {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const [mutedOpen, setMutedOpen] = useState(false)
+  /*
+   * The finished section, unfolded: what it held as the person opened it, each seen from that press on
+   * (the host leaves a seen one out of what it reads), kept on screen until they fold it again. Null:
+   * folded. What is on screen only; the record is the host's.
+   */
+  const [heldFinished, setHeldFinished] = useState<Shown[] | null>(null)
+  /* Another filter is another list: it starts folded. */
+  useEffect(() => setHeldFinished(null), [filter.where, filter.show])
+  const unfoldFinished = () => {
+    if (heldFinished) {
+      setHeldFinished(null)
+      return
+    }
+    const done = arranged.finished.filter((one) => !one.item.go)
+    setHeldFinished(done.map((one) => (isUnseen(one.item) ? { ...one, item: { ...one.item, seen: true } } : one)))
+    for (const [project, items] of seenOnUnfold(done)) {
+      void after(api.act({ do: 'seen', keys: keysOf(items), ...(project === undefined ? {} : { project }) }), 'done')
+    }
+  }
   /* Adopting an item no space names (protocol 2.88.0): what the host offers for each, read again as things change. */
   const [adoptions, setAdoptions] = useState<ReadonlyMap<string, InboxAdoptionResult>>(new Map())
   const [untracked, setUntracked] = useState<{ key: InboxKey; project?: number; label: string } | null>(null)
@@ -871,7 +894,13 @@ function List({
       return out
     })
 
-  const nothing = isNothing(arranged)
+  /* Unfolded: what it held at the press, under anything that finished since (newest first). */
+  const heldKeys = new Set((heldFinished ?? []).map((one) => keyOf(one.item, one.project?.id)))
+  /* An agent's offer to take the person somewhere is open until taken or dismissed: drawn, never folded away. */
+  const offers = arranged.finished.filter((one) => one.item.go)
+  const done = arranged.finished.filter((one) => !one.item.go)
+  const finishedRows = heldFinished ? [...done.filter((one) => !heldKeys.has(keyOf(one.item, one.project?.id))), ...heldFinished] : done
+  const nothing = isNothing(arranged) && finishedRows.length === 0
   const muted = read.muted
   /* "Needs you only" is what emptied it: the same Inbox, shown whole, would have rows. */
   const hiddenByFilter = nothing && filter.show === 'needs' && !isNothing(arrange(read, { ...filter, show: 'all' }))
@@ -959,31 +988,41 @@ function List({
           <ul>{folded(arranged.working)}</ul>
         </section>
       ) : null}
-      {arranged.finished.length ? (
-        <section aria-label="finished" data-section="finished">
-          <SectionHeading
-            count={arranged.finished.length}
-            after={
-              seenAllReaches(arranged.finished) ? (
-                <button
-                  type="button"
-                  className="text-muted-foreground hover:text-foreground text-[11px]"
-                  onClick={() => void after(api.act({ do: 'seen-all', scope: scopeOf(filter.where) }), 'done')}
-                >
-                  {seenAllWords(arranged.finished)}
-                </button>
-              ) : null
-            }
-          >
-            Finished
-          </SectionHeading>
-          <ul>{folded(arranged.finished)}</ul>
-        </section>
-      ) : null}
       {arranged.project.length ? (
         <section aria-label="this project" data-section="project">
           <SectionHeading count={arranged.project.length}>{PROJECT_GROUP}</SectionHeading>
           <ul>{folded(arranged.project)}</ul>
+        </section>
+      ) : null}
+      {offers.length || finishedRows.length ? (
+        /* Under everything that needs the person, folded into one line: history out of the way, never stacked above the project's items. */
+        <section aria-label="finished" data-section="finished" data-open={heldFinished ? 'true' : 'false'}>
+          {offers.length ? <ul>{folded(offers)}</ul> : null}
+          {finishedRows.length ? (
+          <h3 className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 px-1 pt-2 pb-0.5 text-[11px]">
+            <button
+              type="button"
+              aria-expanded={heldFinished !== null}
+              title={FINISHED_FOLD_TITLE}
+              data-finished-fold=""
+              className="hover:text-foreground focus-visible:ring-ring/50 flex items-center gap-1 rounded-sm px-0.5 outline-none focus-visible:ring-[3px]"
+              onClick={unfoldFinished}
+            >
+              {heldFinished ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+              {finishedFoldWords(finishedRows.length)}
+            </button>
+            {seenAllReaches(arranged.finished) ? (
+              <button
+                type="button"
+                className="hover:text-foreground ml-auto"
+                onClick={() => void after(api.act({ do: 'seen-all', scope: scopeOf(filter.where) }), 'done')}
+              >
+                {seenAllWords(arranged.finished)}
+              </button>
+            ) : null}
+          </h3>
+          ) : null}
+          {heldFinished && finishedRows.length ? <ul>{folded(finishedRows)}</ul> : null}
         </section>
       ) : null}
 

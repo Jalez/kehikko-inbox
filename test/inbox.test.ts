@@ -4,6 +4,7 @@ import {
   arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, shortTime, exactTime, messageSaid, initialOf, draftKey, nextUp, nothingNext, scopeOf,
   seenAllReaches, seenAllWords, earlierWords, forgetWords, emptyWords, elsewhereWords, FOLD_FROM, type Shown,
   answerable, asksOf, goingOf, countOf, questionsSaid, adoptGroupSaid,
+  FINISHED_KEPT_MS, finishedLongAgo, finishedFoldWords, seenOnUnfold,
 } from '../src/inbox.ts'
 import { item, readOf } from './fixtures.ts'
 
@@ -54,6 +55,49 @@ describe('the sections and their order', () => {
     const here = arrange(read, { show: 'all', where: 'here' })
     expect(ids(here.needs)).toEqual(['here'])
     expect(ids(here.project)).toEqual(['project', 'project-working'])
+  })
+
+  test('the project’s finished are in the one Finished list, never in its group', () => {
+    const read = readOf({ items: [item({ id: 'p', project: true }), item({ id: 'p-done', project: true, state: 'done', entered: 2_000 }), item({ id: 'h-done', state: 'done', entered: 3_000 })] })
+    const here = arrange(read, { show: 'all', where: 'here' })
+    expect(ids(here.project)).toEqual(['p'])
+    expect(ids(here.finished)).toEqual(['h-done', 'p-done'])
+    expect(tallyOf(here).finished).toBe(2)
+  })
+
+  test('what finished a day ago and nobody went to is Earlier’s, here and in other projects; an offer and what needs you never age', () => {
+    const day = FINISHED_KEPT_MS
+    const now = 10 * day
+    const read = readOf({
+      items: [
+        item({ id: 'fresh', state: 'done', entered: now - 60_000 }),
+        item({ id: 'old', state: 'done', entered: now - day }),
+        item({ id: 'offer', state: 'done', entered: now - 2 * day, go: {} }),
+        item({ id: 'waiting', entered: now - 3 * day }),
+      ],
+      elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'their-old', state: 'done', entered: now - day }), item({ id: 'their-fresh', state: 'done', entered: now - 1 })] }],
+    })
+    const s = arrange(read, { show: 'all', where: 'everywhere' }, now)
+    expect(ids(s.finished)).toEqual(['fresh', 'offer', 'their-fresh'])
+    expect(ids(s.seen)).toEqual(['old'])
+    expect(ids(s.needs)).toEqual(['waiting'])
+    expect(finishedLongAgo(item({ id: 'almost', state: 'done', entered: now - day + 1 }), now)).toBe(false)
+    /* Without a clock, nothing ages. */
+    expect(ids(arrange(read, { show: 'all', where: 'everywhere' }).finished)).toEqual(['fresh', 'old', 'offer', 'their-fresh', 'their-old'])
+  })
+
+  test('unfolding marks the unseen finished seen, one list per project; an offer is not one', () => {
+    const got = seenOnUnfold([
+      { item: item({ id: 'a', state: 'done' }) },
+      { item: item({ id: 'o', state: 'done', go: {} }) },
+      { item: item({ id: 'b', state: 'done' }), project: { id: 7, name: 'Other' } },
+      { item: item({ id: 's', state: 'done', seen: true }) },
+    ])
+    expect([...got].map(([project, items]) => [project, items.map((one) => one.id)])).toEqual([
+      [undefined, ['a']],
+      [7, ['b']],
+    ])
+    expect(finishedFoldWords(4)).toBe('4 finished')
   })
 
   test('Needs you only: nothing working, finished or seen, here or in other projects', () => {
