@@ -183,6 +183,21 @@ describe('the row', () => {
   })
 })
 
+describe('several waiting: one row, one press', () => {
+  test('“3 tracker items to adopt”, and its one Adopt… asks the host once, on the newest', async () => {
+    const three = [1, 3, 2].map((n) => item({ id: `gitlab:g/app!${n}`, module: 'kehikko.trackers', by: 'Tracker', label: `!${n} · review requested from you`, entered: n * 1000, adoptable: true }))
+    const asked = show(readOf({ items: three }), {
+      'inbox.adoption': () => adoption({ agent: { module: 'kehikot.claude', name: 'Claude' } }),
+      'inbox.adoptWith': () => ({ outcome: 'opened', why: '' }),
+    })
+    expect(await screen.findByText('3 tracker items to adopt')).toBeTruthy()
+    const presses = await screen.findAllByRole('button', { name: 'Adopt…' })
+    expect(presses).toHaveLength(1)
+    fireEvent.click(presses[0]!)
+    await waitFor(() => expect(asked.filter((one) => one.method === 'inbox.adoptWith').map((one) => one.params)).toEqual([{ module: 'kehikko.trackers', id: 'gitlab:g/app!3' }]))
+  })
+})
+
 describe('offers are asked when something changed, never polled (Jalez/kehikko#384)', () => {
   test('a reread of the same record and the passing clock ask nothing; the host saying something changed asks again', async () => {
     const read = readOf({ items: [notice] })

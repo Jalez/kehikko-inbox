@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, shortTime, exactTime, messageSaid, initialOf, draftKey, nextUp, nothingNext, scopeOf,
   seenAllReaches, seenAllWords, earlierWords, forgetWords, emptyWords, elsewhereWords, FOLD_FROM, type Shown,
-  answerable, asksOf, goingOf, countOf, questionsSaid,
+  answerable, asksOf, goingOf, countOf, questionsSaid, adoptGroupSaid,
 } from '../src/inbox.ts'
 import { item, readOf } from './fixtures.ts'
 
@@ -309,5 +309,42 @@ describe('questions: the host’s answered here, a module’s in its conversatio
     expect(fold(shown(Array.from({ length: 500 }, (_, i) => t(`q${i}`, 'one'))))).toHaveLength(1)
     expect(questionsSaid(1)).toBe('1 question')
     expect(questionsSaid(3)).toBe('3 questions')
+  })
+})
+
+describe('items waiting to be adopted: ONE row per project, one press', () => {
+  const waiting = (id: string, entered: number, over: Partial<ReturnType<typeof item>> = {}) =>
+    item({ id, module: 'kehikko.trackers', by: 'Tracker', adoptable: true, entered, ...over })
+
+  test('a group of five, in any state, is one row, newest first, with the newest as its head', () => {
+    const list = [waiting('a', 1), waiting('b', 5, { state: 'done' }), item({ id: 'other', module: 'm.x' }), waiting('c', 3), waiting('d', 2), waiting('e', 4, { state: 'done' })]
+    const rows = fold(shown(list))
+    expect(rows.map((row) => ids(row.members))).toEqual([['b', 'e', 'c', 'd', 'a'], ['other']])
+    expect(rows[0]).toMatchObject({ adopt: true, key: expect.stringContaining('adopt:') })
+    expect(rows[0]!.head.item.id).toBe('b')
+    expect(adoptGroupSaid(rows[0]!.members.length, 'Tracker')).toBe('5 tracker items to adopt')
+  })
+
+  test('one arriving joins the row, one adopted leaves it; one alone is its own row', () => {
+    const three = [waiting('a', 1), waiting('b', 2), waiting('c', 3)]
+    expect(ids(fold(shown([...three, waiting('n', 9)]))[0]!.members)).toEqual(['n', 'c', 'b', 'a'])
+    /* Adopted: the host no longer says it is adoptable (a space names it), so it is not in the row. */
+    expect(fold(shown([waiting('a', 1), waiting('b', 2, { adoptable: false })])).map((row) => [row.adopt === true, ids(row.members)])).toEqual([
+      [false, ['a']],
+      [false, ['b']],
+    ])
+    expect(adoptGroupSaid(1, 'Tracker')).toBe('1 tracker item to adopt')
+  })
+
+  test('the rest of a module’s items fold as before, without the ones waiting; never across projects', () => {
+    const project = { id: 7, name: 'Other' }
+    const list: Shown[] = [
+      ...shown([waiting('a', 1), waiting('b', 2), item({ id: 'x1', module: 'kehikko.trackers' }), item({ id: 'x2', module: 'kehikko.trackers' })]),
+      { item: waiting('o1', 1), project },
+      { item: waiting('o2', 2), project },
+    ]
+    const rows = fold(list)
+    expect(rows.map((row) => ids(row.members))).toEqual([['b', 'a'], ['x1'], ['x2'], ['o2', 'o1']])
+    expect(rows[3]!.head.project).toEqual(project)
   })
 })

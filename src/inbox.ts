@@ -213,7 +213,20 @@ export interface Folded {
   key: string
   /** One conversation's questions (`asks.thread`): ONE row, every question inside it, one Go to it. */
   thread?: true
+  /**
+   * The host's own items waiting for the one act it offers on them (`adoptable`), of one module in one
+   * project: ONE row, newest first, every item inside it, ONE press for all of them (the host's dialog,
+   * `inbox.adoptWith` on the newest). New ones join it; one that is adopted leaves the host's list, so the row.
+   */
+  adopt?: true
 }
+
+/** A row of items waiting to be adopted, in words: "5 tracker items to adopt". */
+export const adoptGroupSaid = (count: number, by: string): string => `${count} ${by.toLowerCase()} ${count === 1 ? 'item' : 'items'} to adopt`
+export const ADOPT_GROUP_TITLE = 'Opens Kehikot’s dialog: one agent conversation proposes a space for each, and you confirm each, all of them, or choose yourself'
+
+/** The row items waiting to be adopted stand in, within their module and project; null for any other. */
+const adoptOf = ({ item, project }: Shown): string | null => (item.adoptable ? `${project?.id ?? ''}\u0001${item.module}` : null)
 
 /** What several rows say alike: the same of one module with the same second line, asking nothing of their own. Null for one that stands alone. */
 const alikeOf = ({ item }: Shown): string | null => (item.detail && !item.question && !item.asks && !item.says && !item.go ? `${item.state}\u0001${item.detail}` : null)
@@ -233,7 +246,8 @@ export function fold(list: readonly Shown[]): Folded[] {
     for (const one of list) {
       const at = key(one)
       /* An offer to take the person somewhere is its own row, never folded: its button is the point. So is a conversation's question. */
-      if (at !== null && !one.item.go && threadOf(one) === null) count.set(at, (count.get(at) ?? 0) + 1)
+      /* Nor an item waiting to be adopted: those are a row of their own (`adoptOf`). */
+      if (at !== null && !one.item.go && threadOf(one) === null && adoptOf(one) === null) count.set(at, (count.get(at) ?? 0) + 1)
     }
     return count
   }
@@ -247,7 +261,27 @@ export function fold(list: readonly Shown[]): Folded[] {
   }
   const rows: Folded[] = []
   const at = new Map<string, Folded>()
+  const adopting = new Map<string, number>()
   for (const one of list) {
+    const adopt = adoptOf(one)
+    if (adopt !== null) adopting.set(adopt, (adopting.get(adopt) ?? 0) + 1)
+  }
+  for (const one of list) {
+    /* Items waiting to be adopted are one row wherever they stand, from two: the newest first, and its head. */
+    const adopt = adoptOf(one)
+    if (adopt !== null && (adopting.get(adopt) ?? 0) > 1) {
+      const there = at.get(`adopt:${adopt}`)
+      if (there) {
+        there.members.push(one)
+        there.members.sort((a, b) => b.item.entered - a.item.entered)
+        there.head = there.members[0]!
+        continue
+      }
+      const row: Folded = { head: one, members: [one], key: `adopt:${adopt}`, adopt: true }
+      at.set(`adopt:${adopt}`, row)
+      rows.push(row)
+      continue
+    }
     /* A conversation's questions are one row wherever they stand, however many: the newest is its head. */
     const thread = threadOf(one)
     if (thread !== null) {

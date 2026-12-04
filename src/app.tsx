@@ -26,6 +26,9 @@ import {
   SMALL_BELOW,
   STOP_TITLE,
   arrange,
+  ADOPT_GROUP_TITLE,
+  ADOPT_WORDS,
+  adoptGroupSaid,
   dismissAllWords,
   dismissableOf,
   dismissedWords,
@@ -791,6 +794,21 @@ function List({
     )
   }
 
+  /**
+   * The one press of a row of items waiting to be adopted: the host's dialog for all of them, one agent
+   * conversation (`inbox.adoptWith` on the newest; the host takes every item waiting in that project).
+   */
+  const adoptGo = (head: InboxItem, project?: { id: number }): RowGo => ({
+    label: ADOPT_WORDS,
+    title: ADOPT_GROUP_TITLE,
+    offered: true,
+    run: () =>
+      void api.adoptWith({ module: head.module, id: head.id }, project?.id).then(
+        (got) => setSaid(got.outcome === 'opened' ? null : got.why || 'Kehikot did not open it.'),
+        (error: unknown) => setSaid(sentence(error)),
+      ),
+  })
+
   const folded = (list: readonly Shown[]) =>
     fold(list).flatMap((group) => {
       const { item: head, project } = group.head
@@ -809,7 +827,8 @@ function List({
           by={head.by}
           {...(head.icon ? { icon: head.icon } : {})}
           state={stateSaid({ state: head.state })}
-          label={foldSaid(group.members)}
+          label={group.adopt ? adoptGroupSaid(group.members.length, head.by) : foldSaid(group.members)}
+          {...(group.adopt ? { go: adoptGo(head, project) } : {})}
           place={placeOf(head, project, mine)}
           at={timeOf(now, head.entered)}
           urgent={group.members.some((one) => one.item.priority === 'urgent')}
