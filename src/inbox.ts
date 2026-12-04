@@ -161,8 +161,19 @@ export function sectionsOf(shown: readonly Shown[]): Sections {
 /** The heading of the group of items about the whole project, when the Inbox shows this kehikko. */
 export const PROJECT_GROUP = 'This project'
 
+/** How long a finished thing nobody went to stays among what is going on, as the host keeps it: a day. */
+export const FINISHED_KEPT_MS = 24 * 60 * 60_000
+
+/**
+ * A finished thing nobody went to, which finished `FINISHED_KEPT_MS` or more before `now`: Earlier's, as
+ * if seen. Derived on read and nothing stored; a current host leaves it out of what it reads already,
+ * this holds the same for one before it. An offer is not one: taking it closes it.
+ */
+export const finishedLongAgo = (item: Pick<InboxItem, 'state' | 'seen' | 'go' | 'entered'>, now: number): boolean =>
+  item.state === 'done' && !item.seen && !item.go && now - item.entered >= FINISHED_KEPT_MS
+
 export interface Arranged extends Sections {
-  /** In "This kehikko", what is about the whole project, in its own group: needs, working, finished. */
+  /** In "This kehikko", what is about the whole project, in its own group: needs and working. Its finished are in `finished`. */
   project: Shown[]
   /** How many things need the person in the projects the list leaves out: none under All projects. */
   elsewhere: number
@@ -177,13 +188,21 @@ export interface Arranged extends Sections {
  *   kehikko, and in their own group "This project" the ones about the whole project (`project`). Both
  *   leave the other projects out, and count what needs the person there (`elsewhere`).
  * - **Needs you only** (`show: 'needs'`): only what needs the person; nothing working, finished or seen.
+ *
+ * Finished is one list in every scope, the project's own among them: the page folds it into one line
+ * under what needs the person. Given `now`, what finished a day ago and nobody went to is among the seen
+ * (`finishedLongAgo`).
  */
-export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filter: Filter): Arranged {
+export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filter: Filter, now?: number): Arranged {
   const wanted = ({ item }: Shown) => filter.show === 'all' || item.state === 'attention'
-  const mine: Shown[] = read.items.map((item) => ({ item }))
+  const aged = (item: InboxItem): InboxItem => (now !== undefined && finishedLongAgo(item, now) ? { ...item, seen: true } : item)
+  const mine: Shown[] = read.items.map((item) => ({ item: aged(item) }))
   /* Another project's seen items are not listed: they would stand in an Earlier that is this project's. */
   const theirs: Shown[] = read.elsewhere.flatMap(({ project, items }) =>
-    items.filter((one) => !(one.state === 'done' && one.seen)).map((item) => ({ item, project: { id: project.id, name: project.name } })),
+    items
+      .map(aged)
+      .filter((one) => !(one.state === 'done' && one.seen))
+      .map((item) => ({ item, project: { id: project.id, name: project.name } })),
   )
   if (filter.where === 'everywhere') return { ...sectionsOf([...mine, ...theirs].filter(wanted)), project: [], elsewhere: 0 }
   const elsewhere = theirs.filter(({ item }) => item.state === 'attention').length
@@ -193,8 +212,9 @@ export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filt
   const about = sectionsOf(items.filter(({ item }) => item.project))
   return {
     ...here,
+    finished: perProject([...here.finished, ...about.finished], newestFirst),
     seen: perProject([...here.seen, ...about.seen], newestFirst),
-    project: [...about.needs, ...about.working, ...about.finished],
+    project: [...about.needs, ...about.working],
     elsewhere,
   }
 }
@@ -530,6 +550,25 @@ export const nothingNext = (where: Where, elsewhere: number): string => `${nothi
 export const seenAllWords = (finished: readonly Shown[]): string => (reachesOthers(finished) ? 'Mark this project’s as seen' : 'Mark finished as seen')
 /** Whether there is anything for it to mark: it reaches this project's rows only. */
 export const seenAllReaches = (finished: readonly Shown[]): boolean => finished.some((one) => one.project === undefined)
+/** The finished section folded into one line: "4 finished". */
+export const finishedFoldWords = (count: number): string => `${count} finished`
+/** Its title: what unfolding it does. */
+export const FINISHED_FOLD_TITLE = 'Show what finished. Opened, each counts as seen and moves to Earlier once you fold it again'
+
+/**
+ * The finished items to mark seen as the person unfolds the section, by project (`undefined`: this one).
+ * Each is unseen and no offer; the page sends one `seen` per project.
+ */
+export function seenOnUnfold(finished: readonly Shown[]): Map<number | undefined, InboxItem[]> {
+  const out = new Map<number | undefined, InboxItem[]>()
+  for (const { item, project } of finished) {
+    if (!isUnseen(item)) continue
+    const list = out.get(project?.id)
+    if (list) list.push(item)
+    else out.set(project?.id, [item])
+  }
+  return out
+}
 /** Earlier is the log of one project, whatever the list shows. */
 export const earlierWords = (where: Where): string => (where === 'everywhere' ? 'Earlier in this project' : 'Earlier')
 export const forgetWords = (where: Where): string => (where === 'everywhere' ? 'Forget what is shown from this project' : 'Forget what is shown')

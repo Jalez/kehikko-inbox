@@ -49,9 +49,13 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
 
 - **Needs you** (one list across projects: urgent first, then the running modules' before those of
   modules that are not, then the longest waiting, this project's first where two press alike), **Working**,
-  **Finished** (unseen, newest first; both this project first, then the others), **This project** (in
-  "This kehikko", what is about the whole project), and **Earlier** (collapsed; what finished and was
-  seen, then the log, paged, each row forgettable, and "Forget what is shown"). A row from another
+  **This project** (in "This kehikko", what about the whole project needs you or is going on), then
+  **Finished** folded into one line under all of it ("4 finished": unseen, newest first, this project
+  first, the project's own among them; an agent's offer to take you somewhere stays drawn above the line),
+  and **Earlier** (collapsed; what finished and was seen, then the log, paged, each row forgettable, and
+  "Forget what is shown"). Unfolding Finished marks what it holds seen, and its rows stay until it is folded
+  again. What finished a day ago and nobody went to leaves for Earlier on its own (`finishedLongAgo`,
+  derived on read; nothing stored but the seen state). A row from another
   project names that project first. Earlier and every act over many are this project's alone, and say
   so when other projects are listed: the protocol's scopes `here` and `everywhere` are both inside one
   project.
@@ -71,8 +75,8 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
 - **Going there** (`inbox.open`) is a button in the body that says where it goes (`goingOf`): "Go to Errors on Wide
   in Portal", or "Open its page" for a change no space names, which the host opens in a module that shows pages, else
   the person's browser. An offer (`go`) keeps its own on the line. What finished is marked seen by the host on going
-  there, on arriving at its place and by Mark as seen in the body; opening a row changes nothing, and the body says
-  "not seen yet".
+  there, on arriving at its place, on unfolding Finished, and by Mark as seen in the body; opening a row changes
+  nothing, and the body says "not seen yet".
 - **A module that is not running** takes nothing back: its work can outlive its server. Its items (`quiet`,
   protocol 2.113.0) stay, with their state and every act, and say "last heard 14:05, not running", or "not
   running, may be out of date" where the host says no time: in words on the row where they fit, else as a mark

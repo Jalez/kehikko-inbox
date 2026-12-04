@@ -159,8 +159,11 @@ describe('a quiet row', () => {
   })
 
   test('its mark is a shape of its own, no state’s', async () => {
-    show(readOf({ items: [quiet({ id: 'a' }), item({ id: 'w', state: 'working' }), item({ id: 'd', state: 'done' })] }))
+    /* Finished a minute ago: one that finished a day ago would be Earlier's. */
+    show(readOf({ items: [quiet({ id: 'a' }), item({ id: 'w', state: 'working' }), item({ id: 'd', state: 'done', entered: NOW - 60_000 })] }))
     await rowOf('item a')
+    /* What finished is folded into one line; unfolded, its row is drawn. */
+    fireEvent.click(screen.getByRole('button', { name: '1 finished' }))
     const shapes = [...document.querySelectorAll('[data-mark] svg, [data-quiet] svg')].map((one) => one.innerHTML)
     expect(shapes).toHaveLength(4)
     expect(new Set(shapes).size).toBe(4)

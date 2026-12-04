@@ -94,6 +94,7 @@ describe('the list', () => {
   test('a state is a shape of its own, named in words, never colour alone', async () => {
     show(readOf({ items: [item({ id: 'a' }), item({ id: 'w', state: 'working' }), item({ id: 'd', state: 'done' })] }))
     await screen.findByRole('img', { name: 'needs you' })
+    fireEvent.click(screen.getByRole('button', { name: '1 finished' }))
     const marks = [...document.querySelectorAll('[data-mark]')]
     expect(marks.map((one) => one.getAttribute('aria-label'))).toEqual(['needs you', 'working', 'finished'])
     expect(new Set(marks.map((one) => one.innerHTML.replace(/class="[^"]*"/g, ''))).size).toBe(3)
@@ -652,6 +653,7 @@ describe('one row an item', () => {
       { 'inbox.log': () => ({ rows: [{ key: 'k1', module: 'kehikot.claude', id: 'old', by: 'Claude', label: 'old thing', what: 'finished', where: 'Wide', at: 60_000 }], more: false, total: 1 }) },
     )
     fireEvent.click(await screen.findByRole('button', { name: /Earlier in this project/ }))
+    fireEvent.click(screen.getByRole('button', { name: '1 finished' }))
     await screen.findByText('old thing')
     expect(bodies()).toEqual([])
     const rows = [...document.querySelectorAll('li[data-key]')]
@@ -708,21 +710,28 @@ describe('one row an item', () => {
     expect(document.querySelectorAll('[data-line] [data-go]')).toHaveLength(1)
   })
 
-  test('reading what finished does not mark it seen, and says so; Mark as seen does, with its project', async () => {
+  test('what finished is one folded line under what needs you; unfolding marks each seen, with its project, and keeps the rows until folded', async () => {
     const { asked } = show(readOf({ items: [item({ id: 'd', state: 'done', label: 'built' }), item({ id: 'a', label: 'ask me' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'zd', state: 'done', label: 'theirs' })] }] }))
-    fireEvent.click(await screen.findByText('built'))
-    expect(bodies()[0]!.querySelector('[data-byline]')!.textContent).toContain('finished, not seen yet')
-    expect(bodyNow().getByRole('button', { name: GO }).title).toContain('Marks it as seen.')
+    const fold = await screen.findByRole('button', { name: '2 finished' })
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('built')).toBeNull()
+    const order = [...document.querySelectorAll('[data-section]')].map((one) => one.getAttribute('data-section'))
+    expect(order.indexOf('finished')).toBeGreaterThan(order.indexOf('needs'))
     expect(acts(asked)).toEqual([])
-    fireEvent.click(bodyNow().getByRole('button', { name: 'Mark as seen' }))
-    fireEvent.click(screen.getByText('theirs'))
-    fireEvent.click(bodyNow().getByRole('button', { name: 'Mark as seen' }))
+    fireEvent.click(fold)
     await waitFor(() =>
       expect(acts(asked)).toEqual([
         { method: 'inbox.act', params: { do: 'seen', keys: [{ module: 'kehikot.claude', id: 'd' }] } },
         { method: 'inbox.act', params: { do: 'seen', keys: [{ module: 'kehikot.claude', id: 'zd' }], project: 7 } },
       ]),
     )
+    expect(screen.getByRole('button', { name: '2 finished' }).getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(screen.getByText('built'))
+    expect(bodies()[0]!.textContent).not.toContain('not seen yet')
+    expect(bodyNow().queryByRole('button', { name: 'Mark as seen' })).toBeNull()
+    expect(screen.getByText('theirs')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '2 finished' }))
+    expect(screen.queryByText('built')).toBeNull()
     fireEvent.click(screen.getByText('ask me'))
     expect(bodyNow().queryByRole('button', { name: 'Mark as seen' })).toBeNull()
     expect(bodies()[0]!.textContent).not.toContain('not seen yet')
