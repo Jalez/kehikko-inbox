@@ -58,7 +58,9 @@ export const MANIFEST: Manifest = manifestSchema.parse({
       {
         title: 'Reading it',
         points: [
-          'Needs you comes first, across all your projects, urgent before the longest waiting; then Working and Finished.',
+          'Needs you comes first, across all your projects, urgent before the longest waiting; it says so when nothing needs you. Then what is with an agent, and what is with someone else: a step waiting on a gate or on another step.',
+          'The steps of this project are in the same groups, by whose turn Kehikot says each is. What is set aside or done is not among them.',
+          'Finished is one folded line under them, and Today another: what closed, merged and was said today. Press it to read it.',
           'Each item is one row: its state, where, who, what and when. One from another project names that project first. Press a row to read all of it there, and again to close it.',
           'An item stays when its module is not running: the row says so and when it was last heard, as it may be out of date. It goes when the module says so, or when you dismiss it.',
           'Earlier holds what closed. Open it to see the log, and forget what you no longer want there.',
@@ -93,7 +95,9 @@ export const MANIFEST: Manifest = manifestSchema.parse({
   },
   declares: {
     protocol: `>=${PROTOCOL} <${PROTOCOL + 1}`,
-    uses: ['inbox:person', 'state:keep'],
+    /* `epics:read` and `steps:read` (protocol 2.119.0, 2.124.0): whose turn the open project's steps are
+       (`steps.status`) and today's rows of their records (`record.read`), read and never kept. */
+    uses: ['inbox:person', 'state:keep', 'epics:read', 'steps:read'],
     /* Framed with `allow-same-origin`, so the page's own calls to its server are same-origin and
        need no permissive CORS header. It keeps nothing. */
     storage: true,

@@ -16,7 +16,7 @@ describe('the manifest', () => {
     expect(ID).toBe('kehikot.inbox')
     expect(MANIFEST.name).toBe('Inbox')
     expect(MANIFEST.icon).toBe('lucide:inbox')
-    expect(MANIFEST.declares.uses).toEqual(['inbox:person', 'state:keep'])
+    expect(MANIFEST.declares.uses).toEqual(['inbox:person', 'state:keep', 'epics:read', 'steps:read'])
     expect(MANIFEST.partless).toBeTruthy()
     expect(MANIFEST.modes.map((one) => one.scope)).toEqual(['machine'])
     expect(MANIFEST.extensions.consumes).toEqual([])

@@ -47,6 +47,20 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
 
 ## The page
 
+- **Now, by whose turn** (protocol 2.119.0, on a host that says it answers `steps.status`): **Needs you**
+  (always drawn; "Nothing needs you." when empty), **With an agent** and **With someone else**. The record's
+  items go in by their state (needs you, working); the open project's steps by the turn the host reads for
+  each (`turnOf`: `you`, `agent`, `blocked`), with their title and why. Set-aside, done and idle steps are in
+  no group. A step whose conversation is an item already (the same agent module, the item's id or thread its
+  session) is drawn as the item, once. Nothing of it is stored: it is read on the greeting, when the page is
+  shown again and when the host moves `step-status` in `context.content`. "This kehikko" reads the epic it
+  shows. A host that does not say it answers `steps.status`, or refuses it, gets the list below as it was.
+- **Today**, folded into one line under Finished: what closed, merged and was said today — the step records'
+  `said`, `state` and `link` rows since midnight (`record.read`, protocol 2.124.0) and the Inbox's own log
+  entries of today — newest first, read only while it is open. "Nothing yet today." when empty. Sections
+  contributed by other modules (protocol `sections`) have only the place `step` so far; the Inbox draws none
+  until the protocol names a place for it.
+
 - **Needs you** (one list across projects: urgent first, then the running modules' before those of
   modules that are not, then the longest waiting, this project's first where two press alike), **Working**,
   **This project** (in "This kehikko", what about the whole project needs you or is going on), then
