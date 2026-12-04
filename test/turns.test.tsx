@@ -1,0 +1,271 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+import { HostRefused } from 'kehikot-module-protocol/client'
+import type { InboxLogRow, InboxReadResult } from 'kehikot-module-protocol'
+
+import { Screen } from '../src/app.tsx'
+import { DEFAULT_FILTER, type Filter } from '../src/inbox.ts'
+import { NOTHING_NEEDS_YOU, NOTHING_TODAY, startOfDay, todayOf, turnGroups, type StepNow } from '../src/turns.ts'
+import { inboxApi } from '../src/wire/inbox-api.ts'
+import type { Host } from '../src/wire/use-kehikot.ts'
+import { item, readOf } from './fixtures.ts'
+
+afterEach(cleanup)
+
+/** Noon on a day, on this computer's clock: "today" in every test. */
+const NOW = new Date(2026, 11, 5, 12, 0, 0).getTime()
+const iso = (at: number) => new Date(at).toISOString()
+const TODAY_AT = iso(NOW - 60 * 60_000)
+const YESTERDAY_AT = iso(startOfDay(NOW) - 60_000)
+
+/** What a current host says it answers: the Inbox's methods, and whose turn steps are and their records. */
+const CURRENT = ['inbox.read', 'inbox.log', 'inbox.act', 'inbox.open', 'epics.list', 'steps.list', 'steps.status', 'record.read']
+/** A host before 2.119.0: the Inbox, and no word of whose turn. */
+const OLDER = ['inbox.read', 'inbox.log', 'inbox.act', 'inbox.open', 'epics.list', 'steps.list']
+
+const run = (over: Record<string, unknown> = {}) => ({ agent: { module: 'kehikot.codex', name: 'Codex' }, session: 'c-1', state: 'working', at: TODAY_AT, ...over })
+
+/** The host's `steps.status` for the epic `auth`: one step of each turn. */
+const STATUS = {
+  steps: [
+    { module: 'kehikot.journeys', id: 'login', turn: 'you', why: 'Codex waits for your answer.', runs: [run({ state: 'waits', session: 'c-9' })], refs: [] },
+    { module: 'kehikot.journeys', id: 'tokens', turn: 'agent', why: 'Codex is working on it.', runs: [run()], refs: [] },
+    { module: 'kehikot.journeys', id: 'review', turn: 'blocked', why: 'It waits for Security review.', runs: [], refs: [] },
+    { module: 'kehikot.journeys', id: 'shelved', turn: 'aside', why: 'You set it aside.', runs: [], refs: [] },
+    { module: 'kehikot.journeys', id: 'shipped', turn: 'done', why: 'You marked it done.', runs: [], refs: [] },
+    { module: 'kehikot.journeys', id: 'someday', turn: 'idle', why: 'Nobody is on it, and nothing holds it.', runs: [], refs: [] },
+  ],
+}
+const TITLES = {
+  steps: [
+    { module: 'kehikot.journeys', id: 'login', title: 'Log in with a passkey' },
+    { module: 'kehikot.journeys', id: 'tokens', title: 'Refresh tokens' },
+    { module: 'kehikot.journeys', id: 'review', title: 'Security review' },
+    { module: 'kehikot.journeys', id: 'shelved', title: 'Shelved thing' },
+    { module: 'kehikot.journeys', id: 'shipped', title: 'Shipped thing' },
+    { module: 'kehikot.journeys', id: 'someday', title: 'Someday thing' },
+  ],
+}
+
+type Answers = Record<string, (params: Record<string, unknown>) => unknown>
+
+function show({
+  read = readOf(),
+  answers = CURRENT,
+  extra = {},
+  filter = DEFAULT_FILTER,
+  host: over = {},
+}: { read?: InboxReadResult; answers?: string[] | null; extra?: Answers; filter?: Filter; host?: Partial<Host> } = {}) {
+  const asked: { method: string; params: Record<string, unknown> }[] = []
+  const table: Answers = {
+    'inbox.read': () => read,
+    'inbox.log': () => ({ rows: [], more: false, total: 0 }),
+    'inbox.act': () => ({ outcome: 'done', changed: 1, why: '' }),
+    'epics.list': () => ({ epics: [{ slug: 'auth', title: 'Auth' }] }),
+    'steps.list': () => TITLES,
+    'steps.status': () => STATUS,
+    'record.read': () => ({ rows: [], more: false }),
+    ...extra,
+  }
+  const host: Host = {
+    where: 'hosted',
+    projectPath: '/work/kehikot',
+    answers,
+    drawsFooter: true,
+    visible: true,
+    request: async (method, params = {}) => {
+      asked.push({ method, params })
+      const answer = table[method]
+      if (!answer) throw new HostRefused({ reason: 'unknown-method', error: `no ${method}` })
+      return answer(params)
+    },
+    header: () => {},
+    footer: () => {},
+    ready: () => {},
+    ...over,
+  }
+  const api = inboxApi(host.request, () => {})
+  const view = (with_: Partial<Host> = {}) => <Screen host={{ ...host, ...with_ }} api={api} filter={filter} box={{ height: 600 }} now={() => NOW} />
+  const rendered = render(view())
+  return { asked, rerender: (with_: Partial<Host>) => rendered.rerender(view(with_)) }
+}
+
+const labels = (section: HTMLElement) => [...section.querySelectorAll('[data-label]')].map((one) => one.textContent)
+const region = (name: string) => screen.findByRole('region', { name })
+
+describe('now, by whose turn', () => {
+  test('Needs you, With an agent and With someone else hold the items and the steps; set aside, done and idle steps are not in now', async () => {
+    show({ read: readOf({ items: [item({ id: 'q', label: 'Which branch?' }), item({ id: 'w', by: 'Queue', module: 'kehikot.queue', state: 'working', label: 'bun test' })] }) })
+    const needs = await region('needs you')
+    await waitFor(() => expect(labels(needs)).toEqual(['Which branch?', 'Log in with a passkey']))
+    expect(labels(await region('with an agent'))).toEqual(['bun test', 'Refresh tokens'])
+    expect(labels(await region('with someone else'))).toEqual(['Security review'])
+    expect(document.body.textContent).not.toContain('Shelved thing')
+    expect(document.body.textContent).not.toContain('Shipped thing')
+    expect(document.body.textContent).not.toContain('Someday thing')
+    expect(screen.queryByRole('region', { name: 'working' })).toBeNull()
+  })
+
+  test('each turn has a mark of its own shape, named in words; a step says why in its body, as text', async () => {
+    show()
+    const needs = await region('needs you')
+    await waitFor(() => expect(within(needs).getByRole('img', { name: 'your turn' })).toBeTruthy())
+    expect(within(await region('with an agent')).getByRole('img', { name: 'with an agent' })).toBeTruthy()
+    expect(within(await region('with someone else')).getByRole('img', { name: 'with someone else' })).toBeTruthy()
+    const marks = [...document.querySelectorAll('[data-turn-mark]')]
+    expect(new Set(marks.map((one) => one.innerHTML.replace(/class="[^"]*"/g, ''))).size).toBe(3)
+    fireEvent.click(screen.getByRole('button', { name: 'More of Security review' }))
+    expect(document.querySelector('[data-body]')?.textContent).toContain('It waits for Security review.')
+    expect(needs.textContent).toContain('Codex')
+    expect(needs.textContent).toContain('Auth')
+  })
+
+  test('Needs you is always drawn, and says so when nothing needs you', async () => {
+    show({ extra: { 'steps.status': () => ({ steps: STATUS.steps.filter((one) => one.turn === 'agent') }) } })
+    const needs = await region('needs you')
+    await waitFor(() => expect(needs.textContent).toContain(NOTHING_NEEDS_YOU))
+    expect(screen.queryByRole('region', { name: 'with someone else' })).toBeNull()
+    expect(document.querySelector('[data-empty]')).toBeNull()
+  })
+
+  test('one conversation is one row: a step whose conversation is an item already is drawn as the item', async () => {
+    show({ read: readOf({ items: [item({ module: 'kehikot.codex', by: 'Codex', id: 'c-9', label: 'Codex asks which flow' })] }) })
+    const needs = await region('needs you')
+    await waitFor(() => expect(screen.getByRole('region', { name: 'with an agent' })).toBeTruthy())
+    expect(labels(needs)).toEqual(['Codex asks which flow'])
+  })
+
+  test('a step’s strings are text, never markup', async () => {
+    show({ extra: { 'steps.list': () => ({ steps: [{ module: 'kehikot.journeys', id: 'login', title: '<b>bold</b> <a href="https://evil.example">x</a>' }] }) } })
+    await screen.findByText('<b>bold</b> <a href="https://evil.example">x</a>')
+    expect(document.querySelector('a')).toBeNull()
+    expect(document.querySelector('b')).toBeNull()
+  })
+
+  test('Needs you only: the steps that need you, nothing with an agent or anyone else, and no Today', async () => {
+    show({ filter: { ...DEFAULT_FILTER, show: 'needs' } })
+    const needs = await region('needs you')
+    await waitFor(() => expect(labels(needs)).toEqual(['Log in with a passkey']))
+    expect(screen.queryByRole('region', { name: 'with an agent' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'with someone else' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'today' })).toBeNull()
+  })
+
+  test('This kehikko reads the epic it shows, not every epic', async () => {
+    const { asked } = show({ filter: { ...DEFAULT_FILTER, where: 'here' }, host: { epic: 'auth' } })
+    await waitFor(() => expect(asked.some((one) => one.method === 'steps.status')).toBe(true))
+    expect(asked.some((one) => one.method === 'epics.list')).toBe(false)
+    expect(asked.find((one) => one.method === 'steps.status')?.params).toEqual({ epic: 'auth' })
+  })
+
+  test('read again when the host says whose turn moved, and only then', async () => {
+    const { asked, rerender } = show()
+    await waitFor(() => expect(asked.filter((one) => one.method === 'steps.status')).toHaveLength(1))
+    const content = [{ source: 'step-status', epic: 'auth', at: TODAY_AT }]
+    act(() => rerender({ context: { content } as never }))
+    await waitFor(() => expect(asked.filter((one) => one.method === 'steps.status')).toHaveLength(2))
+    act(() => rerender({ context: { content: [...content] } as never }))
+    await new Promise((done) => setTimeout(done, 20))
+    expect(asked.filter((one) => one.method === 'steps.status')).toHaveLength(2)
+  })
+})
+
+describe('an older host', () => {
+  test('one that does not say it answers whose turn is not asked, and the list is as it was: Working, no Today', async () => {
+    const { asked } = show({ answers: OLDER, read: readOf({ items: [item({ id: 'w', state: 'working', label: 'bun test' })] }) })
+    expect(labels(await region('working'))).toEqual(['bun test'])
+    await new Promise((done) => setTimeout(done, 20))
+    expect(asked.map((one) => one.method).filter((one) => one.startsWith('steps') || one.startsWith('epics') || one.startsWith('record'))).toEqual([])
+    expect(screen.queryByRole('region', { name: 'needs you' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'today' })).toBeNull()
+  })
+
+  test('one that says it but refuses is read as one before it', async () => {
+    show({ read: readOf({ items: [item({ id: 'w', state: 'working', label: 'bun test' })] }), extra: { 'steps.status': () => Promise.reject(new HostRefused({ reason: 'unknown-method', error: 'no' })) } })
+    expect(labels(await region('working'))).toEqual(['bun test'])
+    await new Promise((done) => setTimeout(done, 20))
+    expect(screen.queryByRole('region', { name: 'with an agent' })).toBeNull()
+  })
+})
+
+const logRow = (over: Partial<InboxLogRow>): InboxLogRow => ({ key: 'k', module: 'kehikot.queue', id: 'i', by: 'Queue', label: 'bun test', what: 'finished', where: '', at: NOW - 30 * 60_000, priority: 'normal', ...over })
+
+describe('Today', () => {
+  test('folded into one line; opened, what closed, merged and was said today, newest first, from the records and the Inbox’s own log', async () => {
+    const { asked } = show({
+      read: readOf({ items: [item({ id: 'x', module: 'kehikot.codex', by: 'Codex', state: 'working', label: 'other' })] }),
+      extra: {
+        'record.read': (params) =>
+          (params.step as { id: string }).id === 'login'
+            ? {
+                rows: [
+                  { id: 'r1', at: TODAY_AT, by: { module: 'kehikot.codex' }, kind: 'said', text: 'Asked which login flow' },
+                  { id: 'r2', at: iso(NOW - 10 * 60_000), by: { module: 'kehikot.host' }, kind: 'link', text: 'Merged !81', ref: '!81' },
+                  { id: 'r3', at: iso(NOW - 5 * 60_000), by: { module: 'kehikot.codex' }, kind: 'did', text: 'Ran the tests' },
+                  { id: 'r4', at: YESTERDAY_AT, by: { module: 'kehikot.codex' }, kind: 'said', text: 'Yesterday’s words' },
+                ],
+                more: false,
+              }
+            : { rows: [], more: false },
+        'inbox.log': () => ({ rows: [logRow({ key: 'a', label: 'bun test passed' }), logRow({ key: 'b', label: 'old run', at: startOfDay(NOW) - 1 })], more: false, total: 2 }),
+      },
+    })
+    const today = await region('today')
+    expect(today.querySelector('[data-today]')).toBeNull()
+    expect(asked.some((one) => one.method === 'record.read')).toBe(false)
+    fireEvent.click(within(today).getByRole('button', { name: /Today/ }))
+    await waitFor(() => expect(labels(today)).toEqual(['Merged !81', 'bun test passed', 'Asked which login flow']))
+    const read = asked.find((one) => one.method === 'record.read')
+    expect(read?.params).toEqual({ step: { module: 'kehikot.journeys', epic: 'auth', id: 'login' }, since: iso(startOfDay(NOW)) })
+    expect(today.textContent).toContain('Codex')
+    expect(today.textContent).toContain('Auth › Log in with a passkey')
+  })
+
+  test('says so when nothing happened yet today', async () => {
+    show()
+    const today = await region('today')
+    fireEvent.click(within(today).getByRole('button', { name: /Today/ }))
+    await waitFor(() => expect(today.textContent).toContain(NOTHING_TODAY))
+  })
+
+  test('below now and below the finished line, never above them', async () => {
+    show({ read: readOf({ items: [item({ id: 'a' }), item({ id: 'd', state: 'done', label: 'done thing', entered: NOW - 60_000 })] }) })
+    const today = await region('today')
+    const sections = [...document.querySelectorAll('[data-section]')].map((one) => one.getAttribute('data-section'))
+    expect(sections.indexOf('today')).toBeGreaterThan(sections.indexOf('finished'))
+    expect(sections.indexOf('finished')).toBeGreaterThan(sections.indexOf('needs'))
+    expect(today).toBeTruthy()
+  })
+
+  test('a host that keeps no step records: Today is the Inbox’s own log', async () => {
+    const { asked } = show({ answers: CURRENT.filter((one) => one !== 'record.read'), extra: { 'inbox.log': () => ({ rows: [logRow({ key: 'a', label: 'bun test passed' })], more: false, total: 1 }) } })
+    const today = await region('today')
+    fireEvent.click(within(today).getByRole('button', { name: /Today/ }))
+    await waitFor(() => expect(labels(today)).toEqual(['bun test passed']))
+    expect(asked.some((one) => one.method === 'record.read')).toBe(false)
+  })
+})
+
+describe('the rules, pure', () => {
+  const step = (over: Partial<StepNow>): StepNow => ({ module: 'm.x', epic: 'e', epicTitle: 'E', id: 's', title: 'S', turn: 'you', why: '', runs: [], ...over })
+
+  test('turnGroups: a turn in its group, the rest left out', () => {
+    const groups = turnGroups([], [], [step({ id: 'a', turn: 'you' }), step({ id: 'b', turn: 'agent' }), step({ id: 'c', turn: 'blocked' }), step({ id: 'd', turn: 'aside' }), step({ id: 'e', turn: 'done' }), step({ id: 'f', turn: 'idle' })], 'all')
+    expect([groups.steps.needs, groups.steps.agent, groups.steps.other].map((list) => list.map((one) => one.id))).toEqual([['a'], ['b'], ['c']])
+  })
+
+  test('todayOf: only today, only what closed, merged or was said, the person’s words as yours', () => {
+    const rows = todayOf(
+      [
+        { step: step({}), row: { id: '1', at: TODAY_AT, by: { module: 'kehikot.codex', person: true }, kind: 'said', text: 'mine' } },
+        { step: step({}), row: { id: '2', at: TODAY_AT, by: { module: 'kehikot.codex' }, kind: 'note', text: 'a note' } },
+        { step: step({}), row: { id: '3', at: YESTERDAY_AT, by: { module: 'kehikot.codex' }, kind: 'state', text: 'closed' } },
+      ],
+      [],
+      NOW,
+      () => 'Codex',
+    )
+    expect(rows.map((one) => [one.by, one.label])).toEqual([['You', 'mine']])
+  })
+})

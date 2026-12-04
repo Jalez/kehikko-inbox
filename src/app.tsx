@@ -8,6 +8,7 @@ import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ATTENTION, AdoptBar, Body, Mark, Question, Quiet, Ring, Row, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
 import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/components/notices'
+import { StepRow, Today, useTurns } from '@/components/turns'
 import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
 import {
@@ -75,6 +76,7 @@ import {
 } from '@/inbox'
 import { placesOf, shownNotices, spaceNames, type SpaceNames } from '@/notices'
 import { useReveal } from '@/reveal'
+import { NOTHING_NEEDS_YOU, TURN_GROUPS, TURN_WORDS, nameFromId, stepKey, turnGroups, type StepNow } from '@/turns'
 import { answersNoInbox, answersNoNotices, inboxApi, isTooOld, sentence, type InboxApi } from '@/wire/inbox-api'
 import { useKehikot, type Host } from '@/wire/use-kehikot'
 
@@ -236,6 +238,8 @@ export function Screen({
   /* After an act both are read again: a proposal is an item of the record too. */
   const board = useMemo<Board>(() => ({ ...boardRead, again: () => (boardRead.again(), reread()) }), [boardRead.board, boardRead.trouble, boardRead.again, reread])
   const names = useMemo(() => spaceNames(placesOf(read, board.board)), [read, board.board])
+  /* Whose turn this project's steps are (protocol 2.119.0): null on a host that does not say, and the list is drawn as before. */
+  const turns = useTurns(host, filter.where, shownAt)
   const notices = filter.show === 'all' && board.board ? shownNotices(board.board.notices, filter.where).shown.length : 0
 
   /* What finished a day ago and nobody went to is Earlier's, read at each new record (`finishedLongAgo`). */
@@ -360,7 +364,7 @@ export function Screen({
               </p>
             ) : null}
             {read && arranged ? (
-              <List read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
+              <List host={host} turns={turns} read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
             ) : null}
           </main>
           {!drawsFooter && tally ? (
@@ -602,6 +606,8 @@ const timeOf = (now: number, at: number) => ({ short: shortTime(now, at), exact:
 const bySaid = ({ item, project }: Shown) => [project?.name, item.by, stateSaid(item)].filter(Boolean).join(' · ')
 
 function List({
+  host,
+  turns,
   read,
   arranged,
   filter,
@@ -620,6 +626,9 @@ function List({
   after,
   setSaid,
 }: {
+  host: Host
+  /** This project's steps by whose turn, or null: no turn groups, and the list as it was. */
+  turns: StepNow[] | null
   read: InboxReadResult
   arranged: Arranged
   filter: Filter
@@ -901,6 +910,11 @@ function List({
   const done = arranged.finished.filter((one) => !one.item.go)
   const finishedRows = heldFinished ? [...done.filter((one) => !heldKeys.has(keyOf(one.item, one.project?.id))), ...heldFinished] : done
   const nothing = isNothing(arranged) && finishedRows.length === 0
+  /* Now by whose turn, on a host that says whose turn steps are; else the list as it was. */
+  const groups = turns ? turnGroups(arranged.needs, arranged.working, turns, filter.show) : null
+  /* A module the record names by id only (a step's record): by its name where the Inbox has it. */
+  const nameOfModule = (module: string): string =>
+    [...read.items, ...read.elsewhere.flatMap((one) => one.items)].find((one) => one.module === module)?.by ?? read.muted.find((one) => one.id === module)?.name ?? nameFromId(module)
   const muted = read.muted
   /* "Needs you only" is what emptied it: the same Inbox, shown whole, would have rows. */
   const hiddenByFilter = nothing && filter.show === 'needs' && !isNothing(arrange(read, { ...filter, show: 'all' }))
@@ -950,7 +964,7 @@ function List({
           </Button>
         </div>
       ) : null}
-      {nothing ? (
+      {nothing && !groups ? (
         <Empty data-empty="" className="py-6 md:p-6">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -976,18 +990,46 @@ function List({
         </Empty>
       ) : null}
 
-      {arranged.needs.length ? (
-        <section aria-label="needs you" data-section="needs">
-          <SectionHeading count={countOf(arranged.needs)}>Needs you</SectionHeading>
-          <ul>{folded(arranged.needs)}</ul>
-        </section>
-      ) : null}
-      {arranged.working.length ? (
-        <section aria-label="working" data-section="working">
-          <SectionHeading count={arranged.working.length}>Working</SectionHeading>
-          <ul>{folded(arranged.working)}</ul>
-        </section>
-      ) : null}
+      {groups ? (
+        TURN_GROUPS.map((turn) => {
+          const items = turn === 'needs' ? groups.needs : turn === 'agent' ? groups.agent : []
+          const steps = groups.steps[turn]
+          /* Needs you is always drawn: that nothing does is the news. The others only with something in them. */
+          if (turn !== 'needs' && items.length + steps.length === 0) return null
+          return (
+            <section key={turn} aria-label={TURN_WORDS[turn].toLowerCase()} data-section={turn === 'needs' ? 'needs' : turn}>
+              <SectionHeading count={(turn === 'needs' ? countOf(items) : items.length) + steps.length}>{TURN_WORDS[turn]}</SectionHeading>
+              {items.length + steps.length ? (
+                <ul>
+                  {folded(items)}
+                  {steps.map((step) => (
+                    <StepRow key={stepKey(step)} step={step} turn={turn} now={now} open={openRow === stepKey(step)} onToggle={(on) => onRow(on ? stepKey(step) : null)} />
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-muted-foreground px-2 py-1 text-xs" data-nothing-needs="">
+                  {NOTHING_NEEDS_YOU}
+                </p>
+              )}
+            </section>
+          )
+        })
+      ) : (
+        <>
+          {arranged.needs.length ? (
+            <section aria-label="needs you" data-section="needs">
+              <SectionHeading count={countOf(arranged.needs)}>Needs you</SectionHeading>
+              <ul>{folded(arranged.needs)}</ul>
+            </section>
+          ) : null}
+          {arranged.working.length ? (
+            <section aria-label="working" data-section="working">
+              <SectionHeading count={arranged.working.length}>Working</SectionHeading>
+              <ul>{folded(arranged.working)}</ul>
+            </section>
+          ) : null}
+        </>
+      )}
       {arranged.project.length ? (
         <section aria-label="this project" data-section="project">
           <SectionHeading count={arranged.project.length}>{PROJECT_GROUP}</SectionHeading>
@@ -1024,6 +1066,10 @@ function List({
           ) : null}
           {heldFinished && finishedRows.length ? <ul>{folded(finishedRows)}</ul> : null}
         </section>
+      ) : null}
+
+      {groups && turns && filter.show === 'all' ? (
+        <Today host={host} api={api} steps={turns} where={filter.where} rev={read.rev} now={now} mine={mine} nameOf={nameOfModule} openRow={openRow} onRow={onRow} />
       ) : null}
 
       {filter.show === 'all' && (board.board || board.trouble) ? (

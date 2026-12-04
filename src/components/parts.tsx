@@ -1,10 +1,11 @@
-import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, OctagonAlert, Unplug, X } from 'lucide-react'
+import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Hourglass, LoaderCircle, OctagonAlert, Unplug, X } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 
 import { LIMITS, type InboxAdoptionResult, type InboxItem } from 'kehikot-module-protocol'
 import { Badge, Button, Textarea, cn } from 'kehikot-module-protocol/client/ui'
 
 import { useFit } from '../fit.ts'
+import { TURN_MARK_WORDS, type Turn } from '../turns.ts'
 import { useReveal } from '../reveal.ts'
 import { BESIDE, IN, QUIET_SHORT, STATE_WORDS, UNDO_WORDS, UNSEEN_SAID, UNTRACK_WORDS, adoptOffer, placeWords, type AdoptPress, type Place } from '../inbox.ts'
 import { ModuleIcon } from './module-icon'
@@ -33,6 +34,19 @@ export function Mark({ state, said, urgent = false, quiet = false }: { state: In
   return (
     <span role="img" aria-label={`${said ?? STATE_WORDS[state]}${urgent ? ', urgent' : ''}`} data-mark={state} className="inline-flex shrink-0">
       <Icon className={cn('size-3', LOOK[state], state === 'working' && !quiet && TURNS)} aria-hidden />
+    </span>
+  )
+}
+
+const TURN_MARK = { needs: CircleAlert, agent: LoaderCircle, other: Hourglass } as const
+const TURN_LOOK: Record<Turn, string> = { needs: ATTENTION, agent: LOOK.working, other: 'text-sky-600 dark:text-sky-400' }
+
+/** Whose turn a step is: a shape of its own for each group, named in words; the colour only repeats it. */
+export function TurnMark({ turn }: { turn: Turn }) {
+  const Icon = TURN_MARK[turn]
+  return (
+    <span role="img" aria-label={TURN_MARK_WORDS[turn]} data-turn-mark={turn} className="inline-flex shrink-0">
+      <Icon className={cn('size-3', TURN_LOOK[turn], turn === 'agent' && TURNS)} aria-hidden />
     </span>
   )
 }
