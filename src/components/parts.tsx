@@ -1,4 +1,4 @@
-import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Hourglass, LoaderCircle, OctagonAlert, Unplug, X } from 'lucide-react'
+import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, OctagonAlert, Unplug, X } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 
 import { LIMITS, type InboxItem } from 'kehikot-module-protocol'
@@ -37,8 +37,8 @@ export function Mark({ state, said, urgent = false, quiet = false }: { state: In
   )
 }
 
-const TURN_MARK = { needs: CircleAlert, agent: LoaderCircle, other: Hourglass } as const
-const TURN_LOOK: Record<Turn, string> = { needs: ATTENTION, agent: LOOK.working, other: 'text-sky-600 dark:text-sky-400' }
+const TURN_MARK = { needs: CircleAlert, agent: LoaderCircle } as const
+const TURN_LOOK: Record<Turn, string> = { needs: ATTENTION, agent: LOOK.working }
 
 /** Whose turn a step is: a shape of its own for each group, named in words; the colour only repeats it. */
 export function TurnMark({ turn }: { turn: Turn }) {

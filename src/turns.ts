@@ -10,22 +10,28 @@ import type { Shown } from './inbox.ts'
  * TEXT, never markup.
  */
 
-/** The groups of "now", in the order drawn. `needs` is always drawn; the others only with something in them. */
-export type Turn = 'needs' | 'agent' | 'other'
-export const TURN_GROUPS: readonly Turn[] = ['needs', 'agent', 'other']
-export const TURN_WORDS: Record<Turn, string> = { needs: 'Needs you', agent: 'With an agent', other: 'With someone else' }
-/** Each group's mark, named in words: never colour alone. */
-export const TURN_MARK_WORDS: Record<Turn, string> = { needs: 'your turn', agent: 'with an agent', other: 'with someone else' }
+/**
+ * The groups of "now", in the order drawn: what needs the person, and what an agent is on. `needs` is always
+ * drawn; `agent` only with something in it. There is no group for a step nobody is moving: the Inbox is what
+ * needs the person, what is being done and what has been said, and such a step is none of those.
+ */
+export type Turn = 'needs' | 'agent'
+export const TURN_GROUPS: readonly Turn[] = ['needs', 'agent']
+export const TURN_WORDS: Record<Turn, string> = { needs: 'Needs you', agent: 'With an agent' }
+/** Each group's mark, named in words: never colour alone. Who has it is the row's own (`stepState`). */
+export const TURN_MARK_WORDS: Record<Turn, string> = { needs: 'your turn', agent: 'with an agent' }
 
 /** What an empty Needs you says: that nothing does is the news. */
 export const NOTHING_NEEDS_YOU = 'Nothing needs you.'
 
 /**
- * Which group a step's turn goes in, or null for one that is not moving: `done` and `aside` are left out
- * of now, and so is `idle` (nobody is on it and nothing holds it). `blocked` is a gate or a step before it
- * that is somebody else's to move.
+ * Which group a step's turn goes in, or null for one that is not moving. `done` and `aside` are left out of
+ * now, and so are `idle` (nobody is on it, nothing holds it: not started) and `blocked` (a gate is open, or a
+ * step it comes after is not done). A blocked step waits on nobody in particular and asks nothing of the
+ * person: what it waits for is drawn by its own turn when someone is on it or it needs the person, and the
+ * steps under it are not drawn again. One rule for every project, however many people work in it.
  */
-export const TURN_OF: Record<StepTurn, Turn | null> = { you: 'needs', agent: 'agent', blocked: 'other', done: null, aside: null, idle: null }
+export const TURN_OF: Record<StepTurn, Turn | null> = { you: 'needs', agent: 'agent', blocked: null, done: null, aside: null, idle: null }
 
 /** One step as this page read it: its epic, its id and title, and the host's reading of whose turn it is. */
 export interface StepNow {
@@ -69,7 +75,7 @@ export interface TurnGroups {
  */
 export function turnGroups(needs: readonly Shown[], working: readonly Shown[], steps: readonly StepNow[], show: 'all' | 'needs'): TurnGroups {
   const items = [...needs, ...working].map((one) => one.item)
-  const out: Record<Turn, StepNow[]> = { needs: [], agent: [], other: [] }
+  const out: Record<Turn, StepNow[]> = { needs: [], agent: [] }
   for (const step of steps) {
     const group = TURN_OF[step.turn]
     if (!group || (show === 'needs' && group !== 'needs')) continue
@@ -83,6 +89,17 @@ export function turnGroups(needs: readonly Shown[], working: readonly Shown[], s
 export function stepBy(step: StepNow): string {
   const run = step.runs.find((one) => LIVE.has(one.state))
   return run?.agent.name.trim() || step.epicTitle
+}
+
+/**
+ * Whose turn a step's row says it is, naming who: "waiting for you", or "<agent> is on it" by the agent
+ * module's name as the host read it (`runs[].agent.name`), never a name of this page's. Never "someone".
+ * The agent is the one the host's rule made it that agent's turn for: working, else starting.
+ */
+export function stepState(step: StepNow, turn: Turn): string {
+  if (turn === 'needs') return 'waiting for you'
+  const busy = step.runs.find((one) => one.state === 'working') ?? step.runs.find((one) => one.state === 'starting')
+  return `${busy?.agent.name.trim() || 'A conversation'} is on it`
 }
 
 /** When a step's row is from: its newest conversation's start, or null when it has none. */

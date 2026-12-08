@@ -6,7 +6,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from 'kehikot-mod
 
 import { Ring, Row, TurnMark } from '@/components/parts'
 import { exactTime, placeOf, scopeOf, shortTime, type Where } from '@/inbox'
-import { NOTHING_TODAY, TODAY_TITLE, TODAY_WORDS, TURN_MARK_WORDS, startOfDay, stepAt, stepBy, stepKey, todayOf, type StepNow, type TodayRow, type Turn } from '@/turns'
+import { NOTHING_TODAY, TODAY_TITLE, TODAY_WORDS, startOfDay, stepAt, stepBy, stepKey, stepState, todayOf, type StepNow, type TodayRow, type Turn } from '@/turns'
 import type { InboxApi } from '@/wire/inbox-api'
 import { answersRecords, answersTurns, readRecords, readTurns } from '@/wire/steps-api'
 import type { Host } from '@/wire/use-kehikot'
@@ -45,14 +45,14 @@ export function useTurns(host: Host, where: Where, shownAt: number): StepNow[] |
 
 const timeOf = (now: number, at: number | null) => (at === null ? { short: '', exact: '', iso: '' } : { short: shortTime(now, at), exact: exactTime(at), iso: exactTime(at) && new Date(at).toISOString() })
 
-/** One step in a group of now: its turn's mark, who has it, its title, and why in its body. Read only: the step is moved where it is kept. */
+/** One step in a group of now: its turn's mark, whose turn it is by name, its title, and why in its body. Read only: the step is moved where it is kept. */
 export function StepRow({ step, turn, now, open, onToggle }: { step: StepNow; turn: Turn; now: number; open: boolean; onToggle(open: boolean): void }) {
   return (
     <Row
       rowKey={stepKey(step)}
       mark={<TurnMark turn={turn} />}
       by={stepBy(step)}
-      state={TURN_MARK_WORDS[turn]}
+      state={stepState(step, turn)}
       label={step.title}
       {...(step.why ? { detail: step.why } : {})}
       place={{ project: '', above: [], leaf: step.epicTitle, kehikko: '' }}
