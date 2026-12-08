@@ -288,6 +288,17 @@ describe('the section', () => {
 })
 
 describe('the person’s acts, each on its own press', () => {
+  test('the section has its X like every section: End all N in Notices, seen without opening anything, ending each shown', async () => {
+    const at = show(boardOf({ notices: [notice({ id: 4 }), notice({ id: 5 })] }))
+    const x = within(await section()).getByRole('button', { name: 'End all 2 in Notices' })
+    expect(x.hasAttribute('data-section-dismiss')).toBe(true)
+    await act(async () => void fireEvent.click(x))
+    expect(at.acts()).toEqual([
+      { method: 'inbox.noticeAct', params: { do: 'end', id: 4 } },
+      { method: 'inbox.noticeAct', params: { do: 'end', id: 5 } },
+    ])
+  })
+
   test('End now, Keep and Decline: the notice, the rev that was drawn, and the board read again', async () => {
     const at = show(boardOf({ notices: [notice({ id: 4, rev: 3, wants: 'permanent' })] }))
     await row('notice 4')

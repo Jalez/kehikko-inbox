@@ -26,6 +26,11 @@ describe('the words of going there', () => {
     expect(label(at({ space: space('Kehikot', 'Errors') }), undefined, 'Kehikot')).toBe('Go to Errors')
   })
 
+  test('Root is a place like any other: an item in it goes to Root (protocol 2.141.0)', () => {
+    expect(label(at({ space: [] }), PORTAL)).toBe('Go to Root in Portal')
+    expect(label(at({ space: [], kehikko: 'Wide' }))).toBe('Go to Root on Wide')
+  })
+
   test('the project alone; and never "Go to <module>": an item naming no space offers no way there (#561)', () => {
     expect(label(at({ space: space('Portal') }), PORTAL)).toBe('Go to Portal')
     expect(label(at(undefined, { where: 'Kehikot · place unknown', by: 'Queue' }), undefined, 'Kehikot')).toBeNull()
