@@ -83,6 +83,7 @@ export async function readTurns(request: Request, only: string | null = null, ke
           turn: one.turn,
           why: one.why,
           runs: one.runs,
+          ...(one.decision ? { decision: one.decision } : {}),
         }),
       )
     }),

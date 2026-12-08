@@ -909,9 +909,9 @@ function List({
 
       {groups ? (
         TURN_GROUPS.map((turn) => {
-          const items = turn === 'needs' ? groups.needs : turn === 'agent' ? groups.agent : []
+          const items = turn === 'needs' ? groups.needs : groups.agent
           const steps = groups.steps[turn]
-          /* Needs you is always drawn: that nothing does is the news. The others only with something in them. */
+          /* Needs you is always drawn: that nothing does is the news. With an agent only with something in it. */
           if (turn !== 'needs' && items.length + steps.length === 0) return null
           return (
             <section key={turn} aria-label={TURN_WORDS[turn].toLowerCase()} data-section={turn === 'needs' ? 'needs' : turn}>

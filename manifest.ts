@@ -58,8 +58,8 @@ export const MANIFEST: Manifest = manifestSchema.parse({
       {
         title: 'Reading it',
         points: [
-          'Needs you comes first, across all your projects, urgent before the longest waiting; it says so when nothing needs you. Then what is with an agent, and what is with someone else: a step waiting on a gate or on another step.',
-          'The steps of this project are in the same groups, by whose turn Kehikot says each is. What is set aside or done is not among them.',
+          'Needs you comes first, across all your projects, urgent before the longest waiting; it says so when nothing needs you. Then what is with an agent, each row naming the agent that is on it. A decision your plan waits on is one row under Needs you.',
+          'The steps of this project are in the same groups, by whose turn Kehikot says each is. A step nobody is moving — not started, waiting for another step or a gate, set aside or done — is not among them.',
           'Finished is one folded line under them, and Today another: what closed, merged and was said today. Press it to read it.',
           'Each item is one row: its state, where, who, what and when. One from another project names that project first. Press a row to read all of it there, and again to close it.',
           'An item stays when its module is not running: the row says so and when it was last heard, as it may be out of date. It goes when the module says so, or when you dismiss it.',
