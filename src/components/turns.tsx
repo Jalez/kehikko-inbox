@@ -20,7 +20,8 @@ import type { Host } from '@/wire/use-kehikot'
  */
 export function useTurns(host: Host, where: Where, shownAt: number): StepNow[] | null {
   const asks = host.where === 'hosted' && answersTurns(host.answers)
-  /* "This kehikko" is the epic it shows; with none open, the whole project. */
+  /* Space: steps are still read per top-level space (`steps.status { epic }`), so a Space container reads its top-level
+     space's steps until a step names its own space; with none open, the whole project. */
   const only = where === 'here' ? (host.epic ?? null) : null
   const stamp = contentStamp(host.context?.content, { sources: [CONTENT_STEP_STATUS, CONTENT_STEPS, CONTENT_HOST] })
   const [steps, setSteps] = useState<StepNow[] | null>(null)

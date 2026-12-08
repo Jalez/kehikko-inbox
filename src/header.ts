@@ -1,11 +1,12 @@
 import { headerItemsSchema, type HeaderItem, type PressValue } from 'kehikot-module-protocol'
 
-import { SHOWS, WHERES, WHERE_WORDS, type Filter, type Show, type Where } from './inbox.ts'
+import { SHOWS, type Filter, type Show } from './inbox.ts'
 
 /**
- * The Inbox's header (`kehikot.header`): how it is set up, which is what it shows. Two switches,
- * the module's own state, kept per container by the client's kept view. A count is never in a
- * label: that is the footer's.
+ * The Inbox's header (`kehikot.header`): what it shows, one switch, the module's own state, kept per
+ * container by the client's kept view. Where its items are from is the container's scope (This computer,
+ * Project, Space), chosen in the container's menu as for every module: not a switch here. A count is
+ * never in a label: that is the footer's.
  */
 export function headerItems(filter: Filter, tooOld = false): HeaderItem[] {
   if (tooOld) return headerItemsSchema.parse([])
@@ -21,14 +22,6 @@ export function headerItems(filter: Filter, tooOld = false): HeaderItem[] {
       ],
       agents: true,
     },
-    {
-      kind: 'switch',
-      id: 'where',
-      label: 'Where',
-      value: filter.where,
-      options: WHERES.map((id) => ({ id, label: WHERE_WORDS[id] })),
-      agents: true,
-    },
   ])
 }
 
@@ -38,9 +31,6 @@ export function pressHeader(filter: Filter, item: string, value: PressValue | un
     if (typeof value === 'string' && (SHOWS as readonly string[]).includes(value)) return { ...filter, show: value as Show }
     return 'Show is Everything or Needs you only.'
   }
-  if (item === 'where') {
-    if (typeof value === 'string' && (WHERES as readonly string[]).includes(value)) return { ...filter, where: value as Where }
-    return 'Where is All projects, This project or This kehikko.'
-  }
+  if (item === 'where') return 'Where the Inbox’s items are from is its container’s scope: This computer, Project or Space, in the container’s menu.'
   return `Inbox has nothing called "${item.slice(0, 40)}" to press.`
 }

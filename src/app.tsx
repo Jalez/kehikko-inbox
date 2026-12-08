@@ -27,6 +27,8 @@ import {
   SMALL_BELOW,
   STOP_TITLE,
   arrange,
+  inSpace,
+  whereOf,
   ADOPT_SKILL_SAID,
   adoptGroupSaid,
   dismissAllWords,
@@ -123,7 +125,7 @@ const PAGE = 20
 export function Screen({
   host,
   api,
-  filter,
+  filter: kept,
   onFilter = () => {},
   signal = null,
   presses,
@@ -140,6 +142,10 @@ export function Screen({
   /** The page's height, when a test says it; else measured. */
   box?: { height: number }
 }) {
+  /* Where its items are from is the container's scope (`whereOf`), as for every module; with no host to say one, what was kept. */
+  const scope = host.context?.scope
+  const filter = useMemo<Filter>(() => (scope === undefined ? kept : { ...kept, where: whereOf(scope) }), [kept, scope])
+  const space = host.context?.space ?? null
   const root = useRef<HTMLDivElement>(null)
   const measured = useHeight(root)
   const height = given?.height ?? measured
@@ -233,7 +239,7 @@ export function Screen({
   const notices = filter.show === 'all' && board.board ? shownNotices(board.board.notices, filter.where).shown.length : 0
 
   /* What finished a day ago and nobody went to is Earlier's, read at each new record (`finishedLongAgo`). */
-  const arranged = useMemo(() => (read ? arrange(read, filter, now()) : null), [read, filter])
+  const arranged = useMemo(() => (read ? arrange(read, filter, now(), space) : null), [read, filter, space])
   const tally = useMemo(() => (arranged ? { ...tallyOf(arranged), ...(notices ? { notices } : {}) } : null), [arranged, notices])
   const next = useMemo(() => (arranged ? nextUp(arranged, last) : null), [arranged, last])
   const mine = host.project ?? null
@@ -847,21 +853,20 @@ function List({
     [...read.items, ...read.elsewhere.flatMap((one) => one.items)].find((one) => one.module === module)?.by ?? read.muted.find((one) => one.id === module)?.name ?? nameFromId(module)
   const muted = read.muted
   /* "Needs you only" is what emptied it: the same Inbox, shown whole, would have rows. */
-  const hiddenByFilter = nothing && filter.show === 'needs' && !isNothing(arrange(read, { ...filter, show: 'all' }))
-  const moreElsewhere = filter.where === 'here' && read.items.some((one) => !one.here && !one.project && (filter.show === 'all' || one.state === 'attention'))
+  const space = host.context?.space ?? null
+  const hiddenByFilter = nothing && filter.show === 'needs' && !isNothing(arrange(read, { ...filter, show: 'all' }, undefined, space))
+  const moreElsewhere = filter.where === 'here' && read.items.some((one) => !inSpace(one, space) && (filter.show === 'all' || one.state === 'attention'))
 
   return (
     <>
       {arranged.elsewhere ? (
-        <button
-          type="button"
+        <p
           data-elsewhere={arranged.elsewhere}
-          title="Show all projects"
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 mx-1.5 mt-1 w-fit max-w-full shrink-0 rounded-sm text-left text-[11px] underline underline-offset-2 outline-none focus-visible:ring-[3px]"
-          onClick={() => onFilter({ ...filter, where: 'everywhere' })}
+          title="The container’s scope This computer shows every project"
+          className="text-muted-foreground mx-1.5 mt-1 w-fit max-w-full shrink-0 text-left text-[11px]"
         >
           {elsewhereWords(arranged.elsewhere)}
-        </button>
+        </p>
       ) : null}
       {dismissed ? (
         <div className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-[11px]" data-dismissed="" role="status">
@@ -894,11 +899,6 @@ function List({
               {hiddenByFilter ? (
                 <Button size="sm" variant="outline" onClick={() => onFilter({ ...filter, show: 'all' })}>
                   Show everything
-                </Button>
-              ) : null}
-              {moreElsewhere ? (
-                <Button size="sm" variant="outline" onClick={() => onFilter({ ...filter, where: 'project' })}>
-                  Show this project
                 </Button>
               ) : null}
             </EmptyContent>
@@ -1000,7 +1000,6 @@ function List({
           onRow={onRow}
           drafts={drafts}
           api={api}
-          onEverything={() => onFilter({ ...filter, where: 'project' })}
         />
       ) : null}
 
@@ -1144,7 +1143,7 @@ function Earlier({
               {log === null ? (
                 <li className="text-muted-foreground px-2 py-1 text-[11px]">Reading…</li>
               ) : log.rows.length === 0 && seen.length === 0 ? (
-                <li className="text-muted-foreground px-2 py-1 text-[11px]">{where === 'here' ? 'Nothing earlier on this kehikko.' : 'Nothing earlier.'}</li>
+                <li className="text-muted-foreground px-2 py-1 text-[11px]">{where === 'here' ? 'Nothing earlier in this space.' : 'Nothing earlier.'}</li>
               ) : (
                 log.rows.map((one) => (
                   <Row

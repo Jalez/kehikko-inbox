@@ -154,7 +154,7 @@ export const fromSaid = (notice: InboxNotice, mine?: string | null): string => [
 
 /* ---- which are listed ---- */
 
-/** The notices the filter shows: in "This kehikko" the ones for it (or the whole project), and how many that leaves out. */
+/** The notices the filter shows: in "This space" the ones for it (or the whole project), and how many that leaves out. */
 export function shownNotices(notices: readonly InboxNotice[], where: Where): { shown: InboxNotice[]; left: number } {
   const shown = where === 'here' ? notices.filter((one) => one.here) : [...notices]
   return { shown, left: notices.length - shown.length }

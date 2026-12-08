@@ -375,7 +375,6 @@ export function Notices({
   onRow,
   drafts,
   api,
-  onEverything,
 }: {
   board: Board
   where: Where
@@ -386,8 +385,6 @@ export function Notices({
   onRow(key: string | null): void
   drafts: Map<string, string>
   api: InboxApi
-  /** Show this whole project: what "This kehikko" leaves out. */
-  onEverything(): void
 }) {
   /* Open when there was something to read as it was first drawn; from then on it is the person's to open
      and close, so that a notice that arrives opens nothing under what they read. */
@@ -484,12 +481,12 @@ export function Notices({
                 })}
               </ul>
             ) : (
-              <p className="text-muted-foreground px-2 py-1 text-[11px]">{left ? 'No notices for this kehikko.' : 'No notices. Agents post here what others should work around.'}</p>
+              <p className="text-muted-foreground px-2 py-1 text-[11px]">{left ? 'No notices for this space.' : 'No notices. Agents post here what others should work around.'}</p>
             )}
             {left ? (
-              <button type="button" data-notices-left={left} className={cn(muted, 'mx-2 text-[11px] underline underline-offset-2')} title="Show this project" onClick={onEverything}>
+              <p data-notices-left={left} className={cn(muted, 'mx-2 text-[11px]')} title="The container’s scope Project shows them">
                 {leftWordsOf(left)}
-              </button>
+              </p>
             ) : null}
             {sharing.length ? (
               <div data-overlaps="" className="pt-1">

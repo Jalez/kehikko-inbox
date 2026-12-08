@@ -4,12 +4,15 @@ import {
   arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, shortTime, exactTime, messageSaid, initialOf, draftKey, nextUp, nothingNext, scopeOf,
   seenAllReaches, seenAllWords, earlierWords, forgetWords, emptyWords, elsewhereWords, FOLD_FROM, type Shown,
   answerable, asksOf, goingOf, countOf, questionsSaid, adoptGroupSaid,
-  FINISHED_KEPT_MS, finishedLongAgo, finishedFoldWords, seenOnUnfold,
+  FINISHED_KEPT_MS, finishedLongAgo, finishedFoldWords, seenOnUnfold, whereOf,
 } from '../src/inbox.ts'
 import { item, readOf } from './fixtures.ts'
 
 const ids = (list: readonly Shown[]) => list.map((one) => one.item.id)
 const shown = (list: ReturnType<typeof item>[]): Shown[] => list.map((one) => ({ item: one }))
+
+const at = (...ids: string[]) => ({ space: ids.map((id) => ({ id, name: id })) })
+const AUTH = { id: 'auth', path: [{ id: 'auth', name: 'Auth' }], picked: [] }
 
 describe('the sections and their order', () => {
   test('Needs you: urgent first, then the longest waiting', () => {
@@ -40,29 +43,25 @@ describe('the sections and their order', () => {
     expect(ids(s.seen)).toEqual(['d-seen'])
   })
 
-  test('This kehikko: only what belongs here, and what is about the whole project in its own group', () => {
+  test('This space: only what is in the container’s space or under it, at any depth — not the project’s own, not a sibling', () => {
     const read = readOf({
       items: [
-        item({ id: 'here' }),
-        item({ id: 'there', here: false }),
+        item({ id: 'auth', place: at('auth') }),
+        item({ id: 'deep', place: at('auth', 'login', 'errors') }),
+        item({ id: 'billing', place: at('billing') }),
         item({ id: 'project', project: true, where: 'Kehikot' }),
-        item({ id: 'project-working', project: true, state: 'working' }),
       ],
     })
     const everywhere = arrange(read, { show: 'all', where: 'everywhere' })
-    expect(ids(everywhere.needs).sort()).toEqual(['here', 'project', 'there'])
-    expect(everywhere.project).toEqual([])
-    const here = arrange(read, { show: 'all', where: 'here' })
-    expect(ids(here.needs)).toEqual(['here'])
-    expect(ids(here.project)).toEqual(['project', 'project-working'])
+    expect(ids(everywhere.needs).sort()).toEqual(['auth', 'billing', 'deep', 'project'])
+    expect(ids(arrange(read, { show: 'all', where: 'here' }, undefined, AUTH).needs).sort()).toEqual(['auth', 'deep'])
+    const errors = { id: 'errors', path: [{ id: 'auth', name: 'Auth' }, { id: 'login', name: 'Login' }, { id: 'errors', name: 'Errors' }], picked: [] }
+    expect(ids(arrange(read, { show: 'all', where: 'here' }, undefined, errors).needs)).toEqual(['deep'])
+    expect(arrange(read, { show: 'all', where: 'here' }, undefined, AUTH).project).toEqual([])
   })
 
-  test('the project’s finished are in the one Finished list, never in its group', () => {
-    const read = readOf({ items: [item({ id: 'p', project: true }), item({ id: 'p-done', project: true, state: 'done', entered: 2_000 }), item({ id: 'h-done', state: 'done', entered: 3_000 })] })
-    const here = arrange(read, { show: 'all', where: 'here' })
-    expect(ids(here.project)).toEqual(['p'])
-    expect(ids(here.finished)).toEqual(['h-done', 'p-done'])
-    expect(tallyOf(here).finished).toBe(2)
+  test('the container’s scope is where its items are from: This computer, Project, Space (and Sub-space)', () => {
+    expect(['machine', 'project', 'epic', 'part', undefined, 'kehikko'].map((scope) => whereOf(scope))).toEqual(['everywhere', 'project', 'here', 'here', 'everywhere', 'everywhere'])
   })
 
   test('what finished a day ago and nobody went to is Earlier’s, here and in other projects; an offer and what needs you never age', () => {
@@ -117,11 +116,11 @@ describe('the sections and their order', () => {
   const third = { id: 3, name: 'Third' }
   const across = readOf({
     items: [
-      item({ id: 'here-old', entered: 1_000 }),
-      item({ id: 'here-low', entered: 10, priority: 'low' }),
-      item({ id: 'here-w', state: 'working', entered: 9_000 }),
-      item({ id: 'here-d', state: 'done', entered: 1_000 }),
-      item({ id: 'not-this-kehikko', here: false, entered: 8_000 }),
+      item({ id: 'here-old', entered: 1_000, place: at('auth') }),
+      item({ id: 'here-low', entered: 10, priority: 'low', place: at('auth', 'login') }),
+      item({ id: 'here-w', state: 'working', entered: 9_000, place: at('auth') }),
+      item({ id: 'here-d', state: 'done', entered: 1_000, place: at('auth') }),
+      item({ id: 'not-this-kehikko', here: false, entered: 8_000, place: at('billing') }),
     ],
     elsewhere: [
       { project: other, items: [item({ id: 'o-new', entered: 5_000 }), item({ id: 'o-w', state: 'working', entered: 1 }), item({ id: 'o-d', state: 'done', entered: 9_000 }), item({ id: 'o-seen', state: 'done', seen: true })] },
@@ -149,12 +148,12 @@ describe('the sections and their order', () => {
     expect(s.elsewhere).toBe(0)
   })
 
-  test('This project and This kehikko leave other projects out, and count what needs you there', () => {
+  test('This project and This space leave other projects out, and count what needs you there', () => {
     const project = arrange(across, { show: 'all', where: 'project' })
     expect(ids(project.needs)).toEqual(['here-old', 'not-this-kehikko', 'here-low'])
     expect(ids(project.working)).toEqual(['here-w'])
     expect(project.elsewhere).toBe(3)
-    const here = arrange(across, { show: 'needs', where: 'here' })
+    const here = arrange(across, { show: 'needs', where: 'here' }, undefined, AUTH)
     expect(ids(here.needs)).toEqual(['here-old', 'here-low'])
     expect(here.elsewhere).toBe(3)
   })
@@ -193,10 +192,10 @@ describe('words', () => {
 
   test('the tally counts what the filter reaches: the project group, and every project under All projects', () => {
     const read = readOf({
-      items: [item({ id: 'a' }), item({ id: 'p', project: true }), item({ id: 'w', state: 'working' })],
+      items: [item({ id: 'a', place: at('auth') }), item({ id: 'p', project: true }), item({ id: 'w', state: 'working', place: at('auth', 'x') })],
       elsewhere: [{ project: { id: 2, name: 'Other' }, items: [item({ id: 'o' }), item({ id: 'ow', state: 'working' })] }],
     })
-    expect(tallyOf(arrange(read, { show: 'all', where: 'here' }))).toEqual({ needs: 2, working: 1, finished: 0, elsewhere: 1 })
+    expect(tallyOf(arrange(read, { show: 'all', where: 'here' }, undefined, AUTH))).toEqual({ needs: 1, working: 1, finished: 0, elsewhere: 1 })
     expect(tallyOf(arrange(read, { show: 'all', where: 'everywhere' }))).toEqual({ needs: 3, working: 2, finished: 0, elsewhere: 0 })
   })
 
@@ -282,7 +281,7 @@ describe('what is said of the scope, and whose a bulk act is', () => {
     expect(elsewhereWords(2)).toBe('2 need you in other projects')
     expect(nothingNext('everywhere', 0)).toBe('Nothing needs you.')
     expect(nothingNext('project', 2)).toBe('Nothing needs you in this project. 2 need you in other projects.')
-    expect(nothingNext('here', 0)).toBe('Nothing needs you on this kehikko.')
+    expect(nothingNext('here', 0)).toBe('Nothing needs you in this space.')
   })
 
   test('bulk labels: plain for this project’s rows, its own name when others are listed, none when only others are', () => {
@@ -300,8 +299,8 @@ describe('what is said of the scope, and whose a bulk act is', () => {
     const say = (where: 'everywhere' | 'project' | 'here', moreElsewhere = false) => emptyWords({ filter: { show: 'all', where }, hiddenByFilter: false, moreElsewhere })
     expect(say('everywhere')).toBe('Nothing in any project right now.')
     expect(say('project')).toBe('Nothing in this project right now.')
-    expect(say('here')).toBe('Nothing on this kehikko right now.')
-    expect(say('here', true)).toContain('This project')
+    expect(say('here')).toBe('Nothing in this space or under it right now.')
+    expect(say('here', true)).toContain('scope to Project')
   })
 })
 
