@@ -1,12 +1,12 @@
 import { BellOff, ChevronDown, ChevronRight, Inbox as InboxIcon } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 
-import type { InboxAdoptionResult, InboxItem, InboxKey, InboxLogResult, InboxNextKey, InboxReadResult, PressValue } from 'kehikot-module-protocol'
+import type { InboxItem, InboxKey, InboxLogResult, InboxNextKey, InboxReadResult, PressValue } from 'kehikot-module-protocol'
 import { Cover, coverFor, useServerStanding } from 'kehikot-module-protocol/client/react'
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 'kehikot-module-protocol/client/ui'
 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ATTENTION, AdoptBar, Body, Mark, Question, Quiet, Ring, Row, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
+import { ATTENTION, AfterLine, Body, Mark, Question, Quiet, Ring, Row, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
 import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/components/notices'
 import { StepRow, Today, useTurns } from '@/components/turns'
 import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
@@ -27,8 +27,7 @@ import {
   SMALL_BELOW,
   STOP_TITLE,
   arrange,
-  ADOPT_GROUP_TITLE,
-  ADOPT_WORDS,
+  ADOPT_SKILL_SAID,
   adoptGroupSaid,
   dismissAllWords,
   dismissableOf,
@@ -160,13 +159,6 @@ export function Screen({
   /* What Next last went to, so that Next again goes to the one after it. */
   const [last, setLast] = useState<Gone | null>(null)
   const hosted = host.where === 'hosted'
-  /*
-   * When what an item offers to adopt is asked again besides a new record (`List`): the host said
-   * something changed, or the page was shown again. Never on a timer and never on a reread whose
-   * record is the same: each ask is a call the host answers (Jalez/kehikko#384).
-   */
-  const [offersAt, setOffersAt] = useState(0)
-  const askOffersAgain = useCallback(() => setOffersAt((n) => n + 1), [])
   /* The notice board is read again when the page is shown again, besides a new record. */
   const [shownAt, setShownAt] = useState(0)
 
@@ -194,22 +186,20 @@ export function Screen({
   useEffect(() => {
     if (visible && !wasVisible.current && hosted) {
       reread()
-      askOffersAgain()
       setShownAt((n) => n + 1)
     }
     wasVisible.current = visible
-  }, [visible, hosted, reread, askOffersAgain])
+  }, [visible, hosted, reread])
   useEffect(() => {
     if (!hosted) return
     const shown = () => {
       if (document.visibilityState !== 'visible') return
       reread()
-      askOffersAgain()
       setShownAt((n) => n + 1)
     }
     document.addEventListener('visibilitychange', shown)
     return () => document.removeEventListener('visibilitychange', shown)
-  }, [hosted, reread, askOffersAgain])
+  }, [hosted, reread])
 
   /** Say what an act came to when it was not taken, and read the record again. */
   const after: After = useCallback(
@@ -297,11 +287,9 @@ export function Screen({
   useEffect(() => {
     if (!signal || handled.current === signal.n) return
     handled.current = signal.n
-    if (signal.kind === 'changed') {
-      reread()
-      askOffersAgain()
-    } else goNamed(signal.next)
-  }, [signal, reread, goNamed, askOffersAgain])
+    if (signal.kind === 'changed') reread()
+    else goNamed(signal.next)
+  }, [signal, reread, goNamed])
 
   /* The highlight goes after a moment; the row it opened stays open. */
   useEffect(() => {
@@ -364,7 +352,7 @@ export function Screen({
               </p>
             ) : null}
             {read && arranged ? (
-              <List host={host} turns={turns} read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} offersAt={offersAt} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
+              <List host={host} turns={turns} read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
             ) : null}
           </main>
           {!drawsFooter && tally ? (
@@ -614,7 +602,6 @@ function List({
   onFilter,
   api,
   now: clock,
-  offersAt,
   highlight,
   openRow,
   onRow,
@@ -635,8 +622,6 @@ function List({
   onFilter(filter: Filter): void
   api: InboxApi
   now: () => number
-  /** Bumped when the host said something changed or the page was shown again: offers are asked again. */
-  offersAt: number
   highlight: string | null
   /** The one open row, by its key. */
   openRow: string | null
@@ -673,19 +658,6 @@ function List({
       void after(api.act({ do: 'seen', keys: keysOf(items), ...(project === undefined ? {} : { project }) }), 'done')
     }
   }
-  /* Adopting an item no space names (protocol 2.88.0): what the host offers for each, read again as things change. */
-  const [adoptions, setAdoptions] = useState<ReadonlyMap<string, InboxAdoptionResult>>(new Map())
-  const [untracked, setUntracked] = useState<{ key: InboxKey; project?: number; label: string } | null>(null)
-  const readAdoption = useCallback(
-    (item: InboxItem, project?: number) => {
-      const key = keyOf(item, project)
-      api.adoption({ module: item.module, id: item.id }, project).then(
-        (got) => got.outcome === 'ok' && setAdoptions((was) => new Map(was).set(key, got)),
-        () => undefined,
-      )
-    },
-    [api],
-  )
   /* Ages tick. */
   const [now, setNow] = useState(clock)
   useEffect(() => {
@@ -693,20 +665,6 @@ function List({
     const timer = setInterval(() => setNow(clock()), 30_000)
     return () => clearInterval(timer)
   }, [clock])
-  /*
-   * What the OPEN row offers, asked as it opens and again when the record changes or the host says
-   * something did (`offersAt`: which agent can help — the kehikko's primary, a module installed or
-   * updated — changes without the item changing), and on the person's press. Never on the clock or a
-   * reread of the same record: that was a call to the host every few seconds with the same answer
-   * (Jalez/kehikko#384). The times above tick on their own and ask nothing.
-   */
-  const opened = [...read.items.map((item): Shown => ({ item })), ...read.elsewhere.flatMap(({ project, items }) => items.map((item): Shown => ({ item, project })))].find(
-    (one) => one.item.adoptable && keyOf(one.item, one.project?.id) === openRow,
-  )
-  useEffect(() => {
-    if (opened) readAdoption(opened.item, opened.project?.id)
-  }, [read.rev, offersAt, opened ? openRow : null])
-
   /* The highlighted row is scrolled to, once it is drawn and open. */
   useEffect(() => {
     if (!highlight) return
@@ -736,6 +694,13 @@ function List({
   const mute = (item: InboxItem): RowAct[] =>
     item.mutable ? [{ icon: 'mute', label: stopWords(item.by), title: STOP_TITLE, words: stopWords(item.by), run: () => void after(api.use(item.module, false), 'done') }] : []
 
+  /** The one line under items waiting to be adopted: how to adopt them, in an agent conversation. Text, never a press. */
+  const adoptLine = (key: string) => (
+    <li key={`${key}:adopt`} className="text-muted-foreground px-2 pb-1 text-[11px] leading-snug" data-adopt-skill="">
+      {ADOPT_SKILL_SAID}
+    </li>
+  )
+
   const row = (shown: Shown, member = false) => {
     const { item, project } = shown
     const key = keyOf(item, project?.id)
@@ -758,29 +723,8 @@ function List({
       >
         <QuestionOf shown={shown} api={api} drafts={drafts} />
         {item.notice ? <Proposal item={item} {...(project ? { project: project.id } : {})} api={api} mine={board} names={names} now={now} drafts={drafts} /> : null}
-        {item.adoptable || item.after?.said ? (
-          <AdoptBar
-            item={item}
-            adoption={adoptions.get(key) ?? null}
-            onRead={() => readAdoption(item, project?.id)}
-            onAdopt={(epic, parts) => void after(api.adopt({ module: item.module, id: item.id }, epic, parts, project?.id), 'adopted')}
-            onWith={() =>
-              void api.adoptWith({ module: item.module, id: item.id }, project?.id).then(
-                (got) => {
-                  setSaid(got.outcome === 'opened' ? null : got.why || 'Kehikot did not open it.')
-                  /* What it led to (an agent chosen, a module added or updated) changes what is offered. */
-                  readAdoption(item, project?.id)
-                },
-                (error: unknown) => setSaid(sentence(error)),
-              )
-            }
-            onUntrack={() =>
-              void after(api.untrack({ module: item.module, id: item.id }, project?.id), 'done').then(() =>
-                setUntracked({ key: { module: item.module, id: item.id }, ...(project ? { project: project.id } : {}), label: item.label }),
-              )
-            }
-            onUndo={() => void after(api.undo({ module: item.module, id: item.id }, project?.id), 'done')}
-          />
+        {item.after?.said ? (
+          <AfterLine after={item.after} onUndo={() => void after(api.undo({ module: item.module, id: item.id }, project?.id), 'done')} />
         ) : null}
       </Row>
     )
@@ -826,25 +770,11 @@ function List({
     )
   }
 
-  /**
-   * The one press of a row of items waiting to be adopted: the host's dialog for all of them, one agent
-   * conversation (`inbox.adoptWith` on the newest; the host takes every item waiting in that project).
-   */
-  const adoptGo = (head: InboxItem, project?: { id: number }): RowGo => ({
-    label: ADOPT_WORDS,
-    title: ADOPT_GROUP_TITLE,
-    offered: true,
-    run: () =>
-      void api.adoptWith({ module: head.module, id: head.id }, project?.id).then(
-        (got) => setSaid(got.outcome === 'opened' ? null : got.why || 'Kehikot did not open it.'),
-        (error: unknown) => setSaid(sentence(error)),
-      ),
-  })
-
   const folded = (list: readonly Shown[]) =>
     fold(list).flatMap((group) => {
       const { item: head, project } = group.head
-      if (group.members.length === 1) return [row(group.head)]
+      /* Items waiting to be adopted: listed, with one line under them saying how to adopt them. Nothing here adopts. */
+      if (group.members.length === 1) return group.head.item.adoptable ? [row(group.head), adoptLine(group.key)] : [row(group.head)]
       if (group.thread) return [threadRow(group)]
       /* A fold never hides the row that is open: another of its module arriving must not close it, and Next may go inside. */
       const holdsOpen = group.members.some((one) => keyOf(one.item, one.project?.id) === openRow)
@@ -860,7 +790,6 @@ function List({
           {...(head.icon ? { icon: head.icon } : {})}
           state={stateSaid({ state: head.state })}
           label={group.adopt ? adoptGroupSaid(group.members.length, head.by) : foldSaid(group.members)}
-          {...(group.adopt ? { go: adoptGo(head, project) } : {})}
           place={placeOf(head, project, mine)}
           at={timeOf(now, head.entered)}
           urgent={group.members.some((one) => one.item.priority === 'urgent')}
@@ -893,6 +822,7 @@ function List({
           ]}
         />,
       ]
+      if (group.adopt) out.push(adoptLine(group.key))
       if (open) {
         out.push(
           <li key={`${group.key}:members`} className="border-border/60 ml-3 border-l">
@@ -932,20 +862,6 @@ function List({
         >
           {elsewhereWords(arranged.elsewhere)}
         </button>
-      ) : null}
-      {untracked ? (
-        <div className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-[11px]" data-untracked="" role="status">
-          <span className="min-w-0 truncate">Not tracked: {untracked.label}</span>
-          <Button
-            variant="link"
-            size="sm"
-            className="h-auto p-0 text-[11px]"
-            onClick={() => void after(api.undo(untracked.key, untracked.project), 'done').then(() => setUntracked(null))}
-            data-undo-untrack=""
-          >
-            {UNDO_WORDS}
-          </Button>
-        </div>
       ) : null}
       {dismissed ? (
         <div className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-[11px]" data-dismissed="" role="status">

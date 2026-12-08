@@ -1,4 +1,4 @@
-import { INBOX_GO_LABEL, INBOX_GO_TO_LABEL, type InboxAdoptionResult, type InboxItem, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
+import { INBOX_GO_LABEL, INBOX_GO_TO_LABEL, type InboxItem, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
 
 /**
  * The Inbox's rules, pure: which item goes in which section and in what order, what a row says,
@@ -234,16 +234,15 @@ export interface Folded {
   /** One conversation's questions (`asks.thread`): ONE row, every question inside it, one Go to it. */
   thread?: true
   /**
-   * The host's own items waiting for the one act it offers on them (`adoptable`), of one module in one
-   * project: ONE row, newest first, every item inside it, ONE press for all of them (the host's dialog,
-   * `inbox.adoptWith` on the newest). New ones join it; one that is adopted leaves the host's list, so the row.
+   * The host's own items waiting to be adopted (`adoptable`), of one module in one project: ONE row, newest
+   * first, every item inside it, with one line saying to adopt them with the host's adopt skill
+   * (`ADOPT_SKILL_SAID`); no press. New ones join it; one that is adopted leaves the host's list, so the row.
    */
   adopt?: true
 }
 
 /** A row of items waiting to be adopted, in words: "5 tracker items to adopt". */
 export const adoptGroupSaid = (count: number, by: string): string => `${count} ${by.toLowerCase()} ${count === 1 ? 'item' : 'items'} to adopt`
-export const ADOPT_GROUP_TITLE = 'Opens Kehikot’s dialog: one agent conversation proposes a space for each, and you confirm each, all of them, or choose yourself'
 
 /** The row items waiting to be adopted stand in, within their module and project; null for any other. */
 const adoptOf = ({ item, project }: Shown): string | null => (item.adoptable ? `${project?.id ?? ''}\u0001${item.module}` : null)
@@ -688,66 +687,11 @@ export function topOf(arranged: Arranged, last: Gone | null = null): Shown | nul
 /** A container this short or shorter, in CSS pixels, shows only the count and the top item. */
 export const SMALL_BELOW = 96
 
-/* ---- adopting an item no space names (protocol 2.88.0, 2.91.0) ---- */
-
-/** One press an adoptable item offers. */
-export type AdoptPress =
-  | { kind: 'add'; label: string; epic: string; parts: string[] }
-  | { kind: 'with'; label: string }
-  | { kind: 'pick'; label: string }
-
-/** What an adoptable item offers, from the host's `inbox.adoption`, before it is read and after. */
-export interface AdoptOffer {
-  /** The main press. */
-  primary: AdoptPress
-  /** The other way, when there is one. */
-  secondary: AdoptPress | null
-  /** A third, quieter way: the picker, beside a sure suggestion and the agent. */
-  third?: AdoptPress | null
-  /** Why the agent cannot help yet, in a line under the presses, when that is known. */
-  hint?: string | null
-}
-
-export const ADOPT_WORDS = 'Adopt…'
-export const UNTRACK_WORDS = "Don't track this"
-export const UNDO_WORDS = 'Undo'
+/* ---- items no space names ---- */
 
 /**
- * What an adoptable item offers (protocol 2.88.0, 2.91.0). One "Adopt…" by default, the same whichever
- * agent the host's dialog uses (it says which, and asks when several could), and where none can help yet
- * the press is the fix — never only the picker:
- * - the kehikko's agent, or several there and none primary: "Adopt…";
- * - an agent module there that needs updating first: "Update <name>…";
- * - no agent module there: "Add an agent module…", with a line saying why.
- * Each is `inbox.adoptWith`; the host takes the person where it leads. The picker ("Choose a space
- * myself…") stays a secondary way. An unambiguous suggestion is "Add to <space>" in one press beside
- * Adopt, and the main press where no agent can help. Before the host has said (`adoption` null), or from a host that says
- * nothing of agents: the picker. Never adopts by itself.
+ * The one line under the items waiting to be adopted. Adopting is an agent's, with the host's adopt skill,
+ * typed by the person in any agent conversation; the Inbox offers no adopt press.
  */
-export function adoptOffer(
-  adoption: Pick<InboxAdoptionResult, 'suggested' | 'agent' | 'epics'> & Partial<Pick<InboxAdoptionResult, 'taskAgents' | 'agentsToUpdate'>> | null,
-): AdoptOffer {
-  if (!adoption) return { primary: { kind: 'pick', label: 'Choose a space…' }, secondary: null }
-  let fix: AdoptPress | null = null
-  let hint: string | null = null
-  const agent = adoption.agent !== null || (adoption.taskAgents?.length ?? 0) > 1
-  if (agent) fix = { kind: 'with', label: ADOPT_WORDS }
-  else if (adoption.agentsToUpdate?.length) {
-    const name = adoption.agentsToUpdate[0]!.name
-    fix = { kind: 'with', label: `Update ${name}…` }
-    hint = `Update ${name} to let it find the right space.`
-  } else if (adoption.taskAgents) {
-    fix = { kind: 'with', label: 'Add an agent module…' }
-    hint = 'Add an agent module to let it find the right space.'
-  }
-  const sure = adoption.suggested?.sure ? adoption.suggested : null
-  const title = sure ? (adoption.epics.find((one) => one.epic === sure.epic)?.title ?? sure.epic) : null
-  const myself: AdoptPress = { kind: 'pick', label: 'Choose a space myself…' }
-  if (sure && title) {
-    const add: AdoptPress = { kind: 'add', label: `Add to ${title}`, epic: sure.epic, parts: [...sure.parts] }
-    if (fix && agent) return { primary: fix, secondary: add, third: myself, hint }
-    return fix ? { primary: add, secondary: fix, third: myself, hint } : { primary: add, secondary: { kind: 'pick', label: 'Another space…' } }
-  }
-  if (fix) return { primary: fix, secondary: myself, hint }
-  return { primary: { kind: 'pick', label: 'Choose a space…' }, secondary: null }
-}
+export const ADOPT_SKILL_SAID = 'To adopt these, type /kehikko-adopt in any agent conversation: it goes through them and asks you where it is unsure.'
+export const UNDO_WORDS = 'Undo'
