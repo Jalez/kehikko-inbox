@@ -817,7 +817,7 @@ describe('one row an item', () => {
 
   test('the open project is not named on its own rows, another’s once', async () => {
     show(
-      readOf({ items: [item({ id: 'p', label: 'mine', project: true, where: 'Kehikot' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'z', label: 'theirs', where: 'Other' })] }] }),
+      readOf({ items: [item({ id: 'p', label: 'mine', project: true, where: 'Kehikot', place: undefined })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'z', label: 'theirs', where: 'Other', place: undefined })] }] }),
       {},
       { host: { project: 'Kehikot' } },
     )

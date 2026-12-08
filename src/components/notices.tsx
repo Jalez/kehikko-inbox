@@ -50,7 +50,7 @@ import {
   type SpaceNames,
 } from '../notices.ts'
 import { isNoBoard, sentence, type InboxApi } from '../wire/inbox-api.ts'
-import { ATTENTION, Row } from './parts'
+import { ATTENTION, Row, SectionDismiss } from './parts'
 import { NativeSelect, NativeSelectOption } from './ui/native-select'
 
 /**
@@ -152,6 +152,9 @@ export interface NoticeActs {
   off?(module: string): Promise<{ outcome: string; why: string }>
   again(): void
 }
+
+/** The Notices section's X: ending, for every session, each notice shown — what a row's "End now" does. */
+export const endAllWords = (count: number): string => `End all ${count} in Notices`
 
 /**
  * The whole of a notice, and what the person may do with it. What is kept is what they READ: the words are
@@ -434,6 +437,18 @@ export function Notices({
               {sharing.length ? <span className="sr-only @min-[15rem]/container:not-sr-only">{` · ${sharing.length} shared`}</span> : null}
             </span>
           </CollapsibleTrigger>
+          {shown.length ? (
+            /* The section's X, as every section has: a notice has no dismiss, so it is what each row's "End now" does, for the notices shown. */
+            <SectionDismiss
+              words={endAllWords(shown.length)}
+              run={() =>
+                void Promise.all(shown.map((notice) => acts.act({ do: 'end', id: notice.id }))).then(
+                  () => again(),
+                  (error: unknown) => (setSaid(sentence(error)), again()),
+                )
+              }
+            />
+          ) : null}
           <button
             type="button"
             aria-expanded={writing && open}

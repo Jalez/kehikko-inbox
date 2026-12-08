@@ -5,7 +5,7 @@ import { HostRefused } from 'kehikot-module-protocol/client'
 import type { InboxReadResult } from 'kehikot-module-protocol'
 
 import { Screen } from '../src/app.tsx'
-import { DEFAULT_FILTER, dismissableOf, fold, foldSaid, whereSaid } from '../src/inbox.ts'
+import { DEFAULT_FILTER, fold, foldSaid, sectionDismissable, whereSaid } from '../src/inbox.ts'
 import { inboxApi } from '../src/wire/inbox-api.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
 import { item, readOf } from './fixtures.ts'
@@ -34,17 +34,18 @@ describe('rows that say alike', () => {
     expect(fold([shown({ id: 'a' }), shown({ id: 'b' })])).toHaveLength(2)
   })
 
-  test('what "Dismiss all" reaches is one module’s, in one project, and nothing that is going on', () => {
+  test('what a section’s "Dismiss all" reaches is everything in it that may be put away, whoever says it, by project', () => {
     const other = { id: 7, name: 'Other' }
     const list = [shown({ id: 'a' }), shown({ id: 'b', state: 'done' }), shown({ id: 'w', state: 'working' }), shown({ id: 'q', module: 'kehikot.other', by: 'Other' }), shown({ id: 'z' }, other)]
-    expect(dismissableOf(list, 'kehikot.claude').map((one) => one.id)).toEqual(['a', 'b'])
-    expect(dismissableOf(list, 'kehikot.claude', 7).map((one) => one.id)).toEqual(['z'])
+    expect(sectionDismissable(list).map((one) => [one.project ?? null, one.items.map((it) => it.id)])).toEqual([[null, ['a', 'b', 'q']], [7, ['z']]])
   })
 })
 
 describe('where an opened row says it is', () => {
   test('never nothing: the kehikko it is on, or the project', () => {
-    expect(whereSaid({ where: 'main', here: true, place: { space: [], kehikko: 'main' } } as never, undefined, 'Portal')).toBe('main · Portal')
+    expect(whereSaid({ where: 'main', here: true, place: { kehikko: 'main' } } as never, undefined, 'Portal')).toBe('main · Portal')
+    /* `[]` is Root (protocol 2.142.0), said by its name. */
+    expect(whereSaid({ where: 'main', here: true, place: { space: [], kehikko: 'main' } } as never, undefined, 'Portal')).toBe('Root')
     expect(whereSaid({ where: 'Portal' }, undefined, 'Portal')).toBe('Portal')
     expect(whereSaid({ where: 'Portal' }, { name: 'Portal' }, 'Other')).toBe('Portal')
   })
@@ -78,26 +79,38 @@ const key = (id: string) => ({ module: 'kehikot.claude', id })
 const undo = () => document.querySelector('[data-undo-dismiss]')
 
 describe('dismissing', () => {
-  test('all a module has, from one row, in one press and one ask; Undo takes it back with one', async () => {
-    let items = [item({ id: 'a', label: 'first' }), item({ id: 'd', label: 'done one', state: 'done' }), item({ id: 'w', label: 'busy', state: 'working' }), item({ id: 'q', label: 'other', module: 'kehikot.other', by: 'Other' })]
+  test('a section’s one Dismiss all is an X beside its title, seen without opening anything; one press, one ask; Undo takes it back', async () => {
+    let items = [item({ id: 'a', label: 'first' }), item({ id: 'w', label: 'busy', state: 'working' }), item({ id: 'q', label: 'other', module: 'kehikot.other', by: 'Other' })]
     const asked = show(() => readOf({ items }))
-    fireEvent.click(await screen.findByRole('button', { name: 'More of first' }))
-    const all = screen.getByRole('button', { name: 'Dismiss all 2 from Claude' })
+    await screen.findByText('first')
+    /* Nothing is expanded: no row is open, and the control is in the section's heading. */
+    expect(document.querySelector('[data-acts]')).toBeNull()
+    const needs = document.querySelector('[data-section="needs"]') as HTMLElement
+    const all = within(needs.querySelector('h3') as HTMLElement).getByRole('button', { name: 'Dismiss all 2 in Needs you' })
+    expect(all.hasAttribute('data-section-dismiss')).toBe(true)
+    /* Not in any one row's details any more. */
+    expect(screen.queryByRole('button', { name: /from Claude/ })).toBeNull()
     expect(asked('inbox.act')).toEqual([])
-    items = items.slice(2)
+    items = items.slice(1, 2)
     fireEvent.click(all)
-    await waitFor(() => expect(asked('inbox.act')).toEqual([{ do: 'dismiss', keys: [key('a'), key('d')] }]))
-    await screen.findByText('Dismissed 2 from Claude')
+    await waitFor(() => expect(asked('inbox.act')).toEqual([{ do: 'dismiss', keys: [key('a'), { module: 'kehikot.other', id: 'q' }] }]))
+    await screen.findByText('Dismissed 2')
     fireEvent.click(undo()!)
     await waitFor(() => expect(asked('inbox.undo')).toEqual([key('a')]))
-    expect(asked('inbox.undo')).toHaveLength(1)
     await waitFor(() => expect(undo()).toBeNull())
+  })
+
+  test('every section has the same one: Working reaches only what may be put away', async () => {
+    show(() => readOf({ items: [item({ id: 'w', label: 'busy', state: 'working', quiet: true }), item({ id: 'v', label: 'busy too', state: 'working' })] }))
+    await screen.findByText('busy')
+    const working = document.querySelector('[data-section="working"]') as HTMLElement
+    expect(within(working.querySelector('h3') as HTMLElement).getByRole('button', { name: 'Dismiss all 1 in Working' })).toBeTruthy()
   })
 
   test('another project’s is dismissed and taken back there', async () => {
     const asked = show(() => readOf({ elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'z', label: 'theirs' }), item({ id: 'y', label: 'theirs too' })] }] }))
-    fireEvent.click(await screen.findByRole('button', { name: 'More of theirs' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss all 2 from Claude' }))
+    await screen.findByText('theirs')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss all 2 in Needs you' }))
     await waitFor(() => expect(undo()).not.toBeNull())
     expect(asked('inbox.act')[0]).toMatchObject({ do: 'dismiss', project: 7 })
     fireEvent.click(undo()!)
@@ -108,7 +121,7 @@ describe('dismissing', () => {
     let items = [item({ id: 'a', label: 'first' })]
     const asked = show(() => readOf({ items }), { 'inbox.undo': () => ({ outcome: 'declined', changed: 0, why: 'There is nothing to take back.' }) })
     fireEvent.click(await screen.findByRole('button', { name: 'More of first' }))
-    /* Alone, there is no "all" to dismiss. */
+    /* The row's own Dismiss stays on the row; "all" is the section's. */
     expect(within(document.querySelector('[data-acts]') as HTMLElement).queryByText(/Dismiss all/)).toBeNull()
     items = []
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))

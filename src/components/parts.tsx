@@ -2,7 +2,7 @@ import { BellOff, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCir
 import { useId, useRef, useState } from 'react'
 
 import { LIMITS, type InboxItem } from 'kehikot-module-protocol'
-import { Badge, Button, Textarea, cn } from 'kehikot-module-protocol/client/ui'
+import { Badge, Button, Textarea, Tooltip, TooltipContent, TooltipTrigger, cn } from 'kehikot-module-protocol/client/ui'
 
 import { useFit } from '../fit.ts'
 import { TURN_MARK_WORDS, type Turn } from '../turns.ts'
@@ -73,13 +73,38 @@ export function Urgent() {
   )
 }
 
-export function SectionHeading({ children, count, after }: { children: string; count: number; after?: React.ReactNode }) {
+export function SectionHeading({ children, count, after, dismiss }: { children: string; count: number; after?: React.ReactNode; dismiss?: SectionDismissProps | null }) {
   return (
-    <h3 className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 px-1.5 pt-2 pb-0.5 text-[11px] font-medium tracking-wide uppercase">
+    <h3 className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 px-1.5 pt-2 pb-0.5 text-[11px] font-medium tracking-wide uppercase">
       {children}
       <span className="font-normal tabular-nums normal-case">{count}</span>
       {after ? <span className="ml-auto font-normal normal-case">{after}</span> : null}
+      {dismiss ? <SectionDismiss {...dismiss} className={after ? undefined : 'ml-auto'} /> : null}
     </h3>
+  )
+}
+
+/** A section's one Dismiss all: what it reaches, and its words ("Dismiss all 3 in Needs you"). */
+export interface SectionDismissProps {
+  words: string
+  run: () => void
+  className?: string
+}
+
+/**
+ * The one "Dismiss all" of a section, beside its title: an X with its words as tooltip and name, the same in
+ * every section. An item's own Dismiss stays on the item.
+ */
+export function SectionDismiss({ words, run, className }: SectionDismissProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" aria-label={words} data-section-dismiss="" className={cn('text-muted-foreground size-5 normal-case', className)} onClick={run}>
+          <X className="size-3" aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{words}</TooltipContent>
+    </Tooltip>
   )
 }
 
