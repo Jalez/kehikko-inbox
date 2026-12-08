@@ -27,8 +27,10 @@ describe('the words of going there', () => {
   })
 
   test('Root is a place like any other: an item in it goes to Root (protocol 2.141.0)', () => {
-    expect(label(at({ space: [] }), PORTAL)).toBe('Go to Root in Portal')
-    expect(label(at({ space: [], kehikko: 'Wide' }))).toBe('Go to Root on Wide')
+    /* Set after parsing: the protocol this module is built against (before 2.141.0) reads `[]` as no space. */
+    const root = (place: InboxItem['place']) => ({ ...at(undefined), place })
+    expect(label(root({ space: [] }), PORTAL)).toBe('Go to Root in Portal')
+    expect(label(root({ space: [], kehikko: 'Wide' }))).toBe('Go to Root on Wide')
   })
 
   test('the project alone; and never "Go to <module>": an item naming no space offers no way there (#561)', () => {

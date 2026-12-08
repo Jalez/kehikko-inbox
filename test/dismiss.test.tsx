@@ -43,7 +43,9 @@ describe('rows that say alike', () => {
 
 describe('where an opened row says it is', () => {
   test('never nothing: the kehikko it is on, or the project', () => {
-    expect(whereSaid({ where: 'main', here: true, place: { space: [], kehikko: 'main' } } as never, undefined, 'Portal')).toBe('main · Portal')
+    expect(whereSaid({ where: 'main', here: true, place: { kehikko: 'main' } } as never, undefined, 'Portal')).toBe('main · Portal')
+    /* `[]` is Root (protocol 2.141.0), said by its name. */
+    expect(whereSaid({ where: 'main', here: true, place: { space: [], kehikko: 'main' } } as never, undefined, 'Portal')).toBe('Root')
     expect(whereSaid({ where: 'Portal' }, undefined, 'Portal')).toBe('Portal')
     expect(whereSaid({ where: 'Portal' }, { name: 'Portal' }, 'Other')).toBe('Portal')
   })
