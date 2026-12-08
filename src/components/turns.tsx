@@ -55,6 +55,8 @@ export function useTurns(host: Host, where: Where, shownAt: number): StepNow[] |
     else read()
     return () => {
       live = false
+      /* A read owed by this effect is not owed once it is gone: the next one owes its own. */
+      if (reading.current.again === read) reading.current.again = null
     }
   }, [asks, host.request, host.projectPath, only, stamp, shownAt, kept])
   return steps
