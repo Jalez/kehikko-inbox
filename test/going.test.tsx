@@ -21,13 +21,17 @@ describe('the words of going there', () => {
     expect(label(at({ space: space('Kiosk', 'Errors'), kehikko: 'Wide' }), PORTAL)).toBe('Go to Errors on Wide in Portal')
     expect(label(at({ space: space('Kiosk', 'Errors'), kehikko: 'Wide' }))).toBe('Go to Errors on Wide')
     expect(label(at({ space: space('Kiosk', 'Errors'), kehikko: 'Wide' }, { here: true }))).toBe('Go to Errors')
-    expect(label(at({ kehikko: 'Wide' }))).toBe('Go to Wide')
+    /* A kehikko is not a space: an item naming no space has nowhere to be gone to (#561). */
+    expect(label(at({ kehikko: 'Wide' }))).toBeNull()
     expect(label(at({ space: space('Kehikot', 'Errors') }), undefined, 'Kehikot')).toBe('Go to Errors')
   })
 
-  test('the project alone, and the module where the item names no place', () => {
+  test('the project alone; and never "Go to <module>": an item naming no space offers no way there (#561)', () => {
     expect(label(at({ space: space('Portal') }), PORTAL)).toBe('Go to Portal')
-    expect(label(at(undefined, { where: 'Kehikot', by: 'Queue' }), undefined, 'Kehikot')).toBe('Go to Queue')
+    expect(label(at(undefined, { where: 'Kehikot · place unknown', by: 'Queue' }), undefined, 'Kehikot')).toBeNull()
+    /* The same for a module's question: Go to it only where it has a space. */
+    expect(label(at(undefined, { where: 'Kehikot · place unknown', asks: { text: 'Merge?', count: 1 } }), undefined, 'Kehikot')).toBeNull()
+    expect(label(at({ space: space('Kiosk', 'Errors') }, { asks: { text: 'Merge?', count: 1 } }))).toBe('Go to it')
   })
 
   test('the title says the place whole, what is shown there, and that a finished one is then seen', () => {

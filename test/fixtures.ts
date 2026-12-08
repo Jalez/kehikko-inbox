@@ -8,6 +8,8 @@ export function item(over: Partial<InboxItem> & Pick<InboxItem, 'id'>): InboxIte
     state: 'attention',
     label: `item ${over.id}`,
     where: 'part 1 · Wide · Auth',
+    /* A placed item (#561: one naming no space offers no way there), drawn as the words of `where`. */
+    place: { space: [{ id: 'part-1', name: 'part 1 · Wide · Auth' }] },
     entered: 1_000,
     ...over,
   })

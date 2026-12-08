@@ -335,13 +335,28 @@ export function fold(list: readonly Shown[]): Folded[] {
 /** A folded row's message: what each of them is, each once, in their order. */
 export const foldSaid = (members: readonly Shown[]): string => [...new Set(members.map(({ item }) => messageSaid(item)))].join(', ')
 
-/** The items of one module in one project the person may put away, of those the list shows: what "Dismiss all" reaches. */
-export const dismissableOf = (shown: readonly Shown[], module: string, project?: number): InboxItem[] =>
-  shown.filter((one) => one.item.module === module && one.project?.id === project && isDismissable(one.item)).map((one) => one.item)
+/**
+ * What a section's one "Dismiss all" reaches: every item of the section the person may put away, whichever
+ * module says it, by project (one ask each). The same for every section of the panel.
+ */
+export function sectionDismissable(shown: readonly Shown[]): { project?: number; items: InboxItem[] }[] {
+  const by = new Map<number | undefined, InboxItem[]>()
+  for (const one of shown) {
+    if (!isDismissable(one.item)) continue
+    const list = by.get(one.project?.id) ?? []
+    list.push(one.item)
+    by.set(one.project?.id, list)
+  }
+  return [...by].map(([project, items]) => (project === undefined ? { items } : { project, items }))
+}
 
-export const dismissAllWords = (count: number, by: string): string => `Dismiss all ${count} from ${by}`
-export const dismissedWords = (items: readonly Pick<InboxItem, 'label' | 'by'>[]): string =>
-  items.length === 1 ? `Dismissed: ${items[0]!.label}` : `Dismissed ${items.length} from ${items[0]?.by ?? ''}`
+/** The words of a section's Dismiss all: its tooltip and its name. */
+export const dismissSectionWords = (count: number, section: string): string => `Dismiss all ${count} in ${section}`
+export const dismissedWords = (items: readonly Pick<InboxItem, 'label' | 'by'>[]): string => {
+  if (items.length === 1) return `Dismissed: ${items[0]!.label}`
+  const by = new Set(items.map((one) => one.by))
+  return by.size === 1 ? `Dismissed ${items.length} from ${items[0]!.by}` : `Dismissed ${items.length}`
+}
 
 /* ---- words ---- */
 
@@ -496,8 +511,8 @@ export interface Going {
 /**
  * The one way to an item's place (`inbox.open`): an explicit button, never its row. Its words say where
  * it goes — the space, its kehikko when that is not this one, another project by name — or that it
- * opens a page; the module's name for an item that names no place, as the host then shows the module
- * where it is. Null where the host goes nowhere.
+ * opens a page. None for a module's item that names no space (#561): the host goes nowhere for it, so
+ * nothing offers to. Null where the host goes nowhere.
  */
 export function goingOf(
   item: Pick<InboxItem, 'module' | 'by' | 'state' | 'seen' | 'where' | 'go' | 'adoptable'> & Partial<Pick<InboxItem, 'place' | 'here' | 'id' | 'question' | 'asks'>>,
@@ -505,13 +520,18 @@ export function goingOf(
   mine?: string | null,
 ): Going | null {
   if (item.go) return { label: goWords(item)!, title: goTitle(item, project) }
+  const sees = isUnseen(item) ? ' Marks it as seen.' : ''
+  const opens = HOST_OPENS[item.module]
+  if (opens !== undefined) return opens === null ? null : { label: `Open ${opens}`, title: `Opens ${opens}.${sees}` }
+  /*
+   * A module's item that names no space has nowhere to be gone to: no button that would guess (never "Go to
+   * <module>"), and its place line says its place is unknown (the host's words). One rule for every module.
+   */
+  if (!item.adoptable && item.module !== TRACKER_LIST && !item.place?.space?.length) return null
   /* A module's question is answered in its conversation: Go to it takes the person there. */
   if (item.id !== undefined && asksOf({ module: item.module, id: item.id, question: item.question, asks: item.asks }) !== null) {
     return { label: INBOX_GO_TO_LABEL, title: goToTitle(placeWords(placeOf(item, project, mine)) || item.where) }
   }
-  const sees = isUnseen(item) ? ' Marks it as seen.' : ''
-  const opens = HOST_OPENS[item.module]
-  if (opens !== undefined) return opens === null ? null : { label: `Open ${opens}`, title: `Opens ${opens}.${sees}` }
   /* A change no space names is shown nowhere on a kehikko: the host opens its page. */
   if (item.adoptable) {
     return {
@@ -520,7 +540,7 @@ export function goingOf(
     }
   }
   const place = placeOf(item, project, mine)
-  const to = [place.leaf || place.project || item.by, place.kehikko && `on ${place.kehikko}`, place.leaf && place.project && `in ${place.project}`].filter(Boolean).join(' ')
+  const to = [place.leaf || place.project, place.kehikko && `on ${place.kehikko}`, place.leaf && place.project && `in ${place.project}`].filter(Boolean).join(' ')
   const there = item.module === TRACKER_LIST ? 'picks the change there, or opens its page where no module there takes it' : `shows ${item.by} there`
   return { label: `Go to ${to}`, title: `Goes to ${placeWords(place) || item.by}, and ${there}.${sees}` }
 }
