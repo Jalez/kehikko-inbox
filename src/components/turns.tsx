@@ -1,14 +1,14 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { CONTENT_HOST, CONTENT_STEPS, CONTENT_STEP_RECORD, CONTENT_STEP_STATUS, contentStamp, type InboxLogRow } from 'kehikot-module-protocol'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from 'kehikot-module-protocol/client/ui'
 
 import { Ring, Row, TurnMark } from '@/components/parts'
 import { exactTime, placeOf, scopeOf, shortTime, type Where } from '@/inbox'
-import { NOTHING_TODAY, TODAY_TITLE, TODAY_WORDS, TURN_MARK_WORDS, startOfDay, stepAt, stepBy, stepKey, todayOf, type StepNow, type TodayRow, type Turn } from '@/turns'
+import { NOTHING_TODAY, TODAY_TITLE, TODAY_WORDS, startOfDay, stepAt, stepBy, stepKey, stepState, todayOf, type StepNow, type TodayRow, type Turn } from '@/turns'
 import type { InboxApi } from '@/wire/inbox-api'
-import { answersRecords, answersTurns, readRecords, readTurns } from '@/wire/steps-api'
+import { answersRecords, answersTurns, freshKept, readRecords, readTurns } from '@/wire/steps-api'
 import type { Host } from '@/wire/use-kehikot'
 
 /**
@@ -24,7 +24,12 @@ export function useTurns(host: Host, where: Where, shownAt: number): StepNow[] |
      space's steps until a step names its own space; with none open, the whole project. */
   const only = where === 'here' ? (host.epic ?? null) : null
   const stamp = contentStamp(host.context?.content, { sources: [CONTENT_STEP_STATUS, CONTENT_STEPS, CONTENT_HOST] })
+  /* The epics and titles move only with the epics and the plans: kept until those do (`Kept`). */
+  const planStamp = contentStamp(host.context?.content, { sources: [CONTENT_STEPS, CONTENT_HOST] })
+  const kept = useMemo(() => freshKept(), [host.projectPath, only, planStamp])
   const [steps, setSteps] = useState<StepNow[] | null>(null)
+  /* One read at a time: news while one is out is read once when it lands, however much came (#548). */
+  const reading = useRef<{ out: boolean; again: (() => void) | null }>({ out: false, again: null })
   /* Another project's steps are never drawn in this one, not even until the new ones are read. */
   useEffect(() => setSteps(null), [host.projectPath])
   useEffect(() => {
@@ -33,28 +38,42 @@ export function useTurns(host: Host, where: Where, shownAt: number): StepNow[] |
       return
     }
     let live = true
-    readTurns(host.request, only).then(
-      (got) => live && setSteps(got),
-      () => live && setSteps(null),
-    )
+    const read = () => {
+      reading.current.out = true
+      readTurns(host.request, only, kept)
+        .then(
+          (got) => live && setSteps(got),
+          () => live && setSteps(null),
+        )
+        .finally(() => {
+          reading.current.out = false
+          const again = reading.current.again
+          reading.current.again = null
+          again?.()
+        })
+    }
+    if (reading.current.out) reading.current.again = read
+    else read()
     return () => {
       live = false
+      /* A read owed by this effect is not owed once it is gone: the next one owes its own. */
+      if (reading.current.again === read) reading.current.again = null
     }
-  }, [asks, host.request, host.projectPath, only, stamp, shownAt])
+  }, [asks, host.request, host.projectPath, only, stamp, shownAt, kept])
   return steps
 }
 
 const timeOf = (now: number, at: number | null) => (at === null ? { short: '', exact: '', iso: '' } : { short: shortTime(now, at), exact: exactTime(at), iso: exactTime(at) && new Date(at).toISOString() })
 
-/** One step in a group of now: its turn's mark, who has it, its title, and why in its body. Read only: the step is moved where it is kept. */
+/** One step in a group of now: its turn's mark, whose turn it is by name, its title, and why in its body. Read only: the step is moved where it is kept. */
 export function StepRow({ step, turn, now, open, onToggle }: { step: StepNow; turn: Turn; now: number; open: boolean; onToggle(open: boolean): void }) {
   return (
     <Row
       rowKey={stepKey(step)}
       mark={<TurnMark turn={turn} />}
       by={stepBy(step)}
-      state={TURN_MARK_WORDS[turn]}
-      label={step.title}
+      state={stepState(step, turn)}
+      label={step.decision ? step.decision.title : step.title}
       {...(step.why ? { detail: step.why } : {})}
       place={{ project: '', above: [], leaf: step.epicTitle, kehikko: '' }}
       at={timeOf(now, stepAt(step))}

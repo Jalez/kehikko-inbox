@@ -6,7 +6,7 @@ import type { InboxLogRow, InboxReadResult } from 'kehikot-module-protocol'
 
 import { Screen } from '../src/app.tsx'
 import { DEFAULT_FILTER, type Filter } from '../src/inbox.ts'
-import { NOTHING_NEEDS_YOU, NOTHING_TODAY, startOfDay, todayOf, turnGroups, type StepNow } from '../src/turns.ts'
+import { NOTHING_NEEDS_YOU, NOTHING_TODAY, startOfDay, stepState, todayOf, turnGroups, type StepNow } from '../src/turns.ts'
 import { inboxApi } from '../src/wire/inbox-api.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
 import { item, readOf } from './fixtures.ts'
@@ -95,28 +95,32 @@ const labels = (section: HTMLElement) => [...section.querySelectorAll('[data-lab
 const region = (name: string) => screen.findByRole('region', { name })
 
 describe('now, by whose turn', () => {
-  test('Needs you, With an agent and With someone else hold the items and the steps; set aside, done and idle steps are not in now', async () => {
+  test('Needs you and With an agent hold the items and the steps; blocked, set aside, done and idle steps are not in now', async () => {
     show({ read: readOf({ items: [item({ id: 'q', label: 'Which branch?' }), item({ id: 'w', by: 'Queue', module: 'kehikot.queue', state: 'working', label: 'bun test' })] }) })
     const needs = await region('needs you')
     await waitFor(() => expect(labels(needs)).toEqual(['Which branch?', 'Log in with a passkey']))
     expect(labels(await region('with an agent'))).toEqual(['bun test', 'Refresh tokens'])
-    expect(labels(await region('with someone else'))).toEqual(['Security review'])
+    expect(document.body.textContent).not.toContain('Security review')
     expect(document.body.textContent).not.toContain('Shelved thing')
     expect(document.body.textContent).not.toContain('Shipped thing')
     expect(document.body.textContent).not.toContain('Someday thing')
     expect(screen.queryByRole('region', { name: 'working' })).toBeNull()
+    expect(document.body.textContent?.toLowerCase()).not.toContain('someone')
   })
 
-  test('each turn has a mark of its own shape, named in words; a step says why in its body, as text', async () => {
+  test('each turn has a mark of its own shape, named in words; a row names whose turn it is; a step says why in its body, as text', async () => {
     show()
     const needs = await region('needs you')
     await waitFor(() => expect(within(needs).getByRole('img', { name: 'your turn' })).toBeTruthy())
-    expect(within(await region('with an agent')).getByRole('img', { name: 'with an agent' })).toBeTruthy()
-    expect(within(await region('with someone else')).getByRole('img', { name: 'with someone else' })).toBeTruthy()
+    const agent = await region('with an agent')
+    expect(within(agent).getByRole('img', { name: 'with an agent' })).toBeTruthy()
     const marks = [...document.querySelectorAll('[data-turn-mark]')]
-    expect(new Set(marks.map((one) => one.innerHTML.replace(/class="[^"]*"/g, ''))).size).toBe(3)
-    fireEvent.click(screen.getByRole('button', { name: 'More of Security review' }))
-    expect(document.querySelector('[data-body]')?.textContent).toContain('It waits for Security review.')
+    expect(new Set(marks.map((one) => one.innerHTML.replace(/class="[^"]*"/g, ''))).size).toBe(2)
+    fireEvent.click(screen.getByRole('button', { name: 'More of Log in with a passkey' }))
+    expect(document.querySelector('[data-body]')?.textContent).toContain('waiting for you')
+    fireEvent.click(screen.getByRole('button', { name: 'More of Refresh tokens' }))
+    expect(document.querySelector('[data-body]')?.textContent).toContain('Codex is on it')
+    expect(document.querySelector('[data-body]')?.textContent).toContain('Codex is working on it.')
     expect(needs.textContent).toContain('Codex')
     expect(needs.textContent).toContain('Auth')
   })
@@ -125,7 +129,6 @@ describe('now, by whose turn', () => {
     show({ extra: { 'steps.status': () => ({ steps: STATUS.steps.filter((one) => one.turn === 'agent') }) } })
     const needs = await region('needs you')
     await waitFor(() => expect(needs.textContent).toContain(NOTHING_NEEDS_YOU))
-    expect(screen.queryByRole('region', { name: 'with someone else' })).toBeNull()
     expect(document.querySelector('[data-empty]')).toBeNull()
   })
 
@@ -143,12 +146,11 @@ describe('now, by whose turn', () => {
     expect(document.querySelector('b')).toBeNull()
   })
 
-  test('Needs you only: the steps that need you, nothing with an agent or anyone else, and no Today', async () => {
+  test('Needs you only: the steps that need you, nothing with an agent, and no Today', async () => {
     show({ filter: { ...DEFAULT_FILTER, show: 'needs' } })
     const needs = await region('needs you')
     await waitFor(() => expect(labels(needs)).toEqual(['Log in with a passkey']))
     expect(screen.queryByRole('region', { name: 'with an agent' })).toBeNull()
-    expect(screen.queryByRole('region', { name: 'with someone else' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'today' })).toBeNull()
   })
 
@@ -168,6 +170,51 @@ describe('now, by whose turn', () => {
     act(() => rerender({ context: { content: [...content] } as never }))
     await new Promise((done) => setTimeout(done, 20))
     expect(asked.filter((one) => one.method === 'steps.status')).toHaveLength(2)
+  })
+})
+
+describe('whose turn moving often (#548)', () => {
+  test('ten moves read whose turn again, never the epics or the titles, which move only with the plans', async () => {
+    const { asked, rerender } = show()
+    await waitFor(() => expect(asked.filter((one) => one.method === 'steps.status')).toHaveLength(1))
+    for (let n = 0; n < 10; n += 1) {
+      const content = [{ source: 'step-status', epic: null, at: iso(NOW + n * 1000) }]
+      act(() => rerender({ context: { content } as never }))
+      await new Promise((done) => setTimeout(done, 5))
+    }
+    await waitFor(() => expect(asked.filter((one) => one.method === 'steps.status').length).toBeGreaterThanOrEqual(2))
+    await new Promise((done) => setTimeout(done, 20))
+    const count = (method: string) => asked.filter((one) => one.method === method).length
+    /* Before: 11 of each, epics.list, steps.list and steps.status alike. */
+    expect(count('epics.list')).toBe(1)
+    expect(count('steps.list')).toBe(1)
+    expect(count('steps.status')).toBeLessThanOrEqual(11)
+    /* The plans moved: the titles are read again, once. */
+    act(() => rerender({ context: { content: [{ source: 'steps', epic: 'auth', at: iso(NOW + 60_000) }] } as never }))
+    await waitFor(() => expect(count('steps.list')).toBe(2))
+  })
+
+  test('news while a read is out is read once when it lands', async () => {
+    let release: (() => void) | null = null
+    let statusAsks = 0
+    const { rerender } = show({
+      extra: {
+        'steps.status': () => {
+          statusAsks += 1
+          return statusAsks === 2 ? new Promise((done) => (release = () => done(STATUS))) : STATUS
+        },
+      },
+    })
+    await waitFor(() => expect(statusAsks).toBe(1))
+    act(() => rerender({ context: { content: [{ source: 'step-status', epic: null, at: iso(NOW + 1) }] } as never }))
+    await waitFor(() => expect(statusAsks).toBe(2))
+    for (let n = 2; n < 7; n += 1) act(() => rerender({ context: { content: [{ source: 'step-status', epic: null, at: iso(NOW + n) }] } as never }))
+    await new Promise((done) => setTimeout(done, 10))
+    expect(statusAsks).toBe(2)
+    await act(async () => release!())
+    await waitFor(() => expect(statusAsks).toBe(3))
+    await new Promise((done) => setTimeout(done, 20))
+    expect(statusAsks).toBe(3)
   })
 })
 
@@ -250,9 +297,47 @@ describe('Today', () => {
 describe('the rules, pure', () => {
   const step = (over: Partial<StepNow>): StepNow => ({ module: 'm.x', epic: 'e', epicTitle: 'E', id: 's', title: 'S', turn: 'you', why: '', runs: [], ...over })
 
-  test('turnGroups: a turn in its group, the rest left out', () => {
+  test('turnGroups: a turn in its group; a step nobody is moving (blocked, idle, aside, done) left out', () => {
     const groups = turnGroups([], [], [step({ id: 'a', turn: 'you' }), step({ id: 'b', turn: 'agent' }), step({ id: 'c', turn: 'blocked' }), step({ id: 'd', turn: 'aside' }), step({ id: 'e', turn: 'done' }), step({ id: 'f', turn: 'idle' })], 'all')
-    expect([groups.steps.needs, groups.steps.agent, groups.steps.other].map((list) => list.map((one) => one.id))).toEqual([['a'], ['b'], ['c']])
+    expect([groups.steps.needs, groups.steps.agent].map((list) => list.map((one) => one.id))).toEqual([['a'], ['b']])
+    expect(Object.keys(groups.steps)).toEqual(['needs', 'agent'])
+  })
+
+  test('stepState names whose turn it is: you, or the agent module by the name the host read; never someone', () => {
+    const live = { agent: { module: 'kehikot.vibe', name: 'Vibe' }, session: 's', state: 'working' as const, at: TODAY_AT }
+    expect(stepState(step({ turn: 'you' }), 'needs')).toBe('waiting for you')
+    expect(stepState(step({ turn: 'agent', runs: [live] }), 'agent')).toBe('Vibe is on it')
+    expect(stepState(step({ turn: 'agent', runs: [{ ...live, agent: { module: 'kehikot.vibe', name: ' ' } }] }), 'agent')).toBe('A conversation is on it')
+    expect(stepState(step({ turn: 'agent', runs: [{ ...live, state: 'asleep' as const, agent: { module: 'm.y', name: 'Other' } }, { ...live, state: 'starting' as const }] }), 'agent')).toBe('Vibe is on it')
+    expect(stepState(step({ turn: 'agent', runs: [{ ...live, state: 'finished' as const, agent: { module: 'm.y', name: 'Other' } }, live] }), 'agent')).toBe('Vibe is on it')
+  })
+
+  test('a decision is one row, named for whose it is: yours, or the agent its owner names', () => {
+    const legal = { gate: 'legal', title: 'Legal sign-off' }
+    const groups = turnGroups([], [], [step({ id: 'a', decision: legal }), step({ id: 'b', decision: legal }), step({ id: 'c', epic: 'other', decision: legal }), step({ id: 'd' })], 'all')
+    expect(groups.steps.needs.map((one) => one.id)).toEqual(['a', 'c', 'd'])
+    expect(stepState(step({ decision: legal }), 'needs')).toBe('decision waiting for you')
+    expect(stepState(step({ turn: 'agent', decision: { ...legal, owner: 'kehikot.codex' } }), 'agent')).toBe('decision for kehikot.codex')
+    const runs = [{ agent: { module: 'kehikot.vibe', name: 'Vibe' }, session: 's', state: 'asleep' as const, at: TODAY_AT }]
+    expect(stepState(step({ turn: 'agent', runs, decision: { ...legal, owner: 'kehikot.vibe' } }), 'agent')).toBe('decision for Vibe')
+  })
+
+  test('a decision row reads the decision’s title, and says whose it is in its body', async () => {
+    const legal = { gate: 'legal', title: 'Legal sign-off' }
+    show({
+      extra: {
+        'steps.status': () => ({
+          steps: [
+            { module: 'kehikot.journeys', id: 'login', turn: 'you', why: 'A decision waits for you: Legal sign-off.', runs: [], refs: [], decision: legal },
+            { module: 'kehikot.journeys', id: 'tokens', turn: 'you', why: 'A decision waits for you: Legal sign-off.', runs: [], refs: [], decision: legal },
+          ],
+        }),
+      },
+    })
+    const needs = await region('needs you')
+    await waitFor(() => expect(labels(needs)).toEqual(['Legal sign-off']))
+    fireEvent.click(screen.getByRole('button', { name: 'More of Legal sign-off' }))
+    expect(document.querySelector('[data-body]')?.textContent).toContain('decision waiting for you')
   })
 
   test('todayOf: only today, only what closed, merged or was said, the person’s words as yours', () => {

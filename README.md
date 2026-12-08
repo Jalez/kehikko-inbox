@@ -48,10 +48,14 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
 ## The page
 
 - **Now, by whose turn** (protocol 2.119.0, on a host that says it answers `steps.status`): **Needs you**
-  (always drawn; "Nothing needs you." when empty), **With an agent** and **With someone else**. The record's
-  items go in by their state (needs you, working); the open project's steps by the turn the host reads for
-  each (`turnOf`: `you`, `agent`, `blocked`), with their title and why. Set-aside, done and idle steps are in
-  no group. A step whose conversation is an item already (the same agent module, the item's id or thread its
+  (always drawn; "Nothing needs you." when empty) and **With an agent**. The record's items go in by their
+  state (needs you, working); the open project's steps by the turn the host reads for each (`turnOf`: `you`,
+  `agent`), with their title, whose turn by name ("waiting for you", "<agent> is on it", by the agent module's
+  name as the host read it) and why. A step nobody is moving — `blocked` (an open gate, or a step before it
+  not done), `idle`, `aside`, `done` — is in no group: it needs nothing from the person and nobody is doing it,
+  and what it waits for is drawn by its own turn. An open decision (protocol 2.140.0: the host reads it as the
+  person's turn, or as the agent its owner names) is ONE row however many steps it holds, titled by the
+  decision: "decision waiting for you", or "decision for <agent>". A step whose conversation is an item already (the same agent module, the item's id or thread its
   session) is drawn as the item, once. Nothing of it is stored: it is read on the greeting, when the page is
   shown again and when the host moves `step-status` in `context.content`. "This kehikko" reads the epic it
   shows. A host that does not say it answers `steps.status`, or refuses it, gets the list below as it was.

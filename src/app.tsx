@@ -6,7 +6,7 @@ import { Cover, coverFor, useServerStanding } from 'kehikot-module-protocol/clie
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 'kehikot-module-protocol/client/ui'
 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ATTENTION, AfterLine, Body, Mark, Question, Quiet, Ring, Row, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
+import { ATTENTION, AfterLine, Body, Mark, Question, Quiet, Ring, Row, SectionDismiss, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
 import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/components/notices'
 import { StepRow, Today, useTurns } from '@/components/turns'
 import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
@@ -31,8 +31,8 @@ import {
   whereOf,
   ADOPT_SKILL_SAID,
   adoptGroupSaid,
-  dismissAllWords,
-  dismissableOf,
+  dismissSectionWords,
+  sectionDismissable,
   dismissedWords,
   draftKey,
   foldSaid,
@@ -689,13 +689,12 @@ function List({
       () => undefined,
     )
   }
-  const everything = [...arranged.needs, ...arranged.finished, ...arranged.working, ...arranged.project]
-  /** Every item of a row's module in its project, put away in one press; only where that is more than the row. */
-  const dismissAll = ({ item, project }: Shown): RowAct[] => {
-    const all = dismissableOf(everything, item.module, project?.id)
-    return all.length > 1
-      ? [{ label: `dismiss all ${all.length} from ${item.by}${project ? ` in ${project.name}` : ''}`, title: `Dismiss everything ${item.by} has in this list${project ? ` from ${project.name}` : ''} — each returns only if it changes`, words: dismissAllWords(all.length, item.by), run: () => dismiss(all, project?.id) }]
-      : []
+  /** A section's one Dismiss all, beside its title (`SectionHeading`): everything in it that may be put away, by project. None when nothing may. */
+  const dismissSection = (shown: readonly Shown[], section: string) => {
+    const groups = sectionDismissable(shown)
+    const count = groups.reduce((sum, one) => sum + one.items.length, 0)
+    if (count === 0) return null
+    return { words: dismissSectionWords(count, section), run: () => groups.forEach((one) => dismiss(one.items, one.project)) }
   }
   const mute = (item: InboxItem): RowAct[] =>
     item.mutable ? [{ icon: 'mute', label: stopWords(item.by), title: STOP_TITLE, words: stopWords(item.by), run: () => void after(api.use(item.module, false), 'done') }] : []
@@ -725,7 +724,7 @@ function List({
         onToggle={(on) => onRow(on ? key : null)}
         asks={answerable(item) && item.question!.answered === null}
         {...(go ? { go } : {})}
-        acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, dismiss), ...dismissAll(shown)]}
+        acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, dismiss)]}
       >
         <QuestionOf shown={shown} api={api} drafts={drafts} />
         {item.notice ? <Proposal item={item} {...(project ? { project: project.id } : {})} api={api} mine={board} names={names} now={now} drafts={drafts} /> : null}
@@ -845,6 +844,8 @@ function List({
   const offers = arranged.finished.filter((one) => one.item.go)
   const done = arranged.finished.filter((one) => !one.item.go)
   const finishedRows = heldFinished ? [...done.filter((one) => !heldKeys.has(keyOf(one.item, one.project?.id))), ...heldFinished] : done
+  /* Finished is a section like the others: its one Dismiss all beside its title, folded or not. */
+  const finishedDismiss = dismissSection(finishedRows, 'Finished')
   const nothing = isNothing(arranged) && finishedRows.length === 0
   /* Now by whose turn, on a host that says whose turn steps are; else the list as it was. */
   const groups = turns ? turnGroups(arranged.needs, arranged.working, turns, filter.show) : null
@@ -908,13 +909,15 @@ function List({
 
       {groups ? (
         TURN_GROUPS.map((turn) => {
-          const items = turn === 'needs' ? groups.needs : turn === 'agent' ? groups.agent : []
+          const items = turn === 'needs' ? groups.needs : groups.agent
           const steps = groups.steps[turn]
-          /* Needs you is always drawn: that nothing does is the news. The others only with something in them. */
+          /* Needs you is always drawn: that nothing does is the news. With an agent only with something in it. */
           if (turn !== 'needs' && items.length + steps.length === 0) return null
           return (
             <section key={turn} aria-label={TURN_WORDS[turn].toLowerCase()} data-section={turn === 'needs' ? 'needs' : turn}>
-              <SectionHeading count={(turn === 'needs' ? countOf(items) : items.length) + steps.length}>{TURN_WORDS[turn]}</SectionHeading>
+              <SectionHeading count={(turn === 'needs' ? countOf(items) : items.length) + steps.length} dismiss={dismissSection(items, TURN_WORDS[turn])}>
+                {TURN_WORDS[turn]}
+              </SectionHeading>
               {items.length + steps.length ? (
                 <ul>
                   {folded(items)}
@@ -934,13 +937,13 @@ function List({
         <>
           {arranged.needs.length ? (
             <section aria-label="needs you" data-section="needs">
-              <SectionHeading count={countOf(arranged.needs)}>Needs you</SectionHeading>
+              <SectionHeading count={countOf(arranged.needs)} dismiss={dismissSection(arranged.needs, 'Needs you')}>Needs you</SectionHeading>
               <ul>{folded(arranged.needs)}</ul>
             </section>
           ) : null}
           {arranged.working.length ? (
             <section aria-label="working" data-section="working">
-              <SectionHeading count={arranged.working.length}>Working</SectionHeading>
+              <SectionHeading count={arranged.working.length} dismiss={dismissSection(arranged.working, 'Working')}>Working</SectionHeading>
               <ul>{folded(arranged.working)}</ul>
             </section>
           ) : null}
@@ -948,7 +951,7 @@ function List({
       )}
       {arranged.project.length ? (
         <section aria-label="this project" data-section="project">
-          <SectionHeading count={arranged.project.length}>{PROJECT_GROUP}</SectionHeading>
+          <SectionHeading count={arranged.project.length} dismiss={dismissSection(arranged.project, PROJECT_GROUP)}>{PROJECT_GROUP}</SectionHeading>
           <ul>{folded(arranged.project)}</ul>
         </section>
       ) : null}
@@ -978,6 +981,7 @@ function List({
                 {seenAllWords(arranged.finished)}
               </button>
             ) : null}
+            {finishedDismiss ? <SectionDismiss {...finishedDismiss} className={seenAllReaches(arranged.finished) ? undefined : 'ml-auto'} /> : null}
           </h3>
           ) : null}
           {heldFinished && finishedRows.length ? <ul>{folded(finishedRows)}</ul> : null}
