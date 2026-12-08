@@ -53,7 +53,7 @@ export function StepRow({ step, turn, now, open, onToggle }: { step: StepNow; tu
       mark={<TurnMark turn={turn} />}
       by={stepBy(step)}
       state={stepState(step, turn)}
-      label={step.title}
+      label={step.decision ? step.decision.title : step.title}
       {...(step.why ? { detail: step.why } : {})}
       place={{ project: '', above: [], leaf: step.epicTitle, kehikko: '' }}
       at={timeOf(now, stepAt(step))}

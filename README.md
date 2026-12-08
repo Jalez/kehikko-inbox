@@ -53,7 +53,9 @@ in Kehikot's bar until Kehikot is updated — and draws nothing else.
   `agent`), with their title, whose turn by name ("waiting for you", "<agent> is on it", by the agent module's
   name as the host read it) and why. A step nobody is moving — `blocked` (an open gate, or a step before it
   not done), `idle`, `aside`, `done` — is in no group: it needs nothing from the person and nobody is doing it,
-  and what it waits for is drawn by its own turn. A step whose conversation is an item already (the same agent module, the item's id or thread its
+  and what it waits for is drawn by its own turn. An open decision (protocol 2.140.0: the host reads it as the
+  person's turn, or as the agent its owner names) is ONE row however many steps it holds, titled by the
+  decision: "decision waiting for you", or "decision for <agent>". A step whose conversation is an item already (the same agent module, the item's id or thread its
   session) is drawn as the item, once. Nothing of it is stored: it is read on the greeting, when the page is
   shown again and when the host moves `step-status` in `context.content`. "This kehikko" reads the epic it
   shows. A host that does not say it answers `steps.status`, or refuses it, gets the list below as it was.

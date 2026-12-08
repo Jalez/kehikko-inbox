@@ -267,6 +267,34 @@ describe('the rules, pure', () => {
     expect(stepState(step({ turn: 'agent', runs: [{ ...live, state: 'finished' as const, agent: { module: 'm.y', name: 'Other' } }, live] }), 'agent')).toBe('Vibe is on it')
   })
 
+  test('a decision is one row, named for whose it is: yours, or the agent its owner names', () => {
+    const legal = { gate: 'legal', title: 'Legal sign-off' }
+    const groups = turnGroups([], [], [step({ id: 'a', decision: legal }), step({ id: 'b', decision: legal }), step({ id: 'c', epic: 'other', decision: legal }), step({ id: 'd' })], 'all')
+    expect(groups.steps.needs.map((one) => one.id)).toEqual(['a', 'c', 'd'])
+    expect(stepState(step({ decision: legal }), 'needs')).toBe('decision waiting for you')
+    expect(stepState(step({ turn: 'agent', decision: { ...legal, owner: 'kehikot.codex' } }), 'agent')).toBe('decision for kehikot.codex')
+    const runs = [{ agent: { module: 'kehikot.vibe', name: 'Vibe' }, session: 's', state: 'asleep' as const, at: TODAY_AT }]
+    expect(stepState(step({ turn: 'agent', runs, decision: { ...legal, owner: 'kehikot.vibe' } }), 'agent')).toBe('decision for Vibe')
+  })
+
+  test('a decision row reads the decision’s title, and says whose it is in its body', async () => {
+    const legal = { gate: 'legal', title: 'Legal sign-off' }
+    show({
+      extra: {
+        'steps.status': () => ({
+          steps: [
+            { module: 'kehikot.journeys', id: 'login', turn: 'you', why: 'A decision waits for you: Legal sign-off.', runs: [], refs: [], decision: legal },
+            { module: 'kehikot.journeys', id: 'tokens', turn: 'you', why: 'A decision waits for you: Legal sign-off.', runs: [], refs: [], decision: legal },
+          ],
+        }),
+      },
+    })
+    const needs = await region('needs you')
+    await waitFor(() => expect(labels(needs)).toEqual(['Legal sign-off']))
+    fireEvent.click(screen.getByRole('button', { name: 'More of Legal sign-off' }))
+    expect(document.querySelector('[data-body]')?.textContent).toContain('decision waiting for you')
+  })
+
   test('todayOf: only today, only what closed, merged or was said, the person’s words as yours', () => {
     const rows = todayOf(
       [
