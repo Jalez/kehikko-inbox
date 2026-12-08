@@ -171,6 +171,51 @@ describe('now, by whose turn', () => {
   })
 })
 
+describe('whose turn moving often (#548)', () => {
+  test('ten moves read whose turn again, never the epics or the titles, which move only with the plans', async () => {
+    const { asked, rerender } = show()
+    await waitFor(() => expect(asked.filter((one) => one.method === 'steps.status')).toHaveLength(1))
+    for (let n = 0; n < 10; n += 1) {
+      const content = [{ source: 'step-status', epic: null, at: iso(NOW + n * 1000) }]
+      act(() => rerender({ context: { content } as never }))
+      await new Promise((done) => setTimeout(done, 5))
+    }
+    await waitFor(() => expect(asked.filter((one) => one.method === 'steps.status').length).toBeGreaterThanOrEqual(2))
+    await new Promise((done) => setTimeout(done, 20))
+    const count = (method: string) => asked.filter((one) => one.method === method).length
+    /* Before: 11 of each, epics.list, steps.list and steps.status alike. */
+    expect(count('epics.list')).toBe(1)
+    expect(count('steps.list')).toBe(1)
+    expect(count('steps.status')).toBeLessThanOrEqual(11)
+    /* The plans moved: the titles are read again, once. */
+    act(() => rerender({ context: { content: [{ source: 'steps', epic: 'auth', at: iso(NOW + 60_000) }] } as never }))
+    await waitFor(() => expect(count('steps.list')).toBe(2))
+  })
+
+  test('news while a read is out is read once when it lands', async () => {
+    let release: (() => void) | null = null
+    let statusAsks = 0
+    const { rerender } = show({
+      extra: {
+        'steps.status': () => {
+          statusAsks += 1
+          return statusAsks === 2 ? new Promise((done) => (release = () => done(STATUS))) : STATUS
+        },
+      },
+    })
+    await waitFor(() => expect(statusAsks).toBe(1))
+    act(() => rerender({ context: { content: [{ source: 'step-status', epic: null, at: iso(NOW + 1) }] } as never }))
+    await waitFor(() => expect(statusAsks).toBe(2))
+    for (let n = 2; n < 7; n += 1) act(() => rerender({ context: { content: [{ source: 'step-status', epic: null, at: iso(NOW + n) }] } as never }))
+    await new Promise((done) => setTimeout(done, 10))
+    expect(statusAsks).toBe(2)
+    await act(async () => release!())
+    await waitFor(() => expect(statusAsks).toBe(3))
+    await new Promise((done) => setTimeout(done, 20))
+    expect(statusAsks).toBe(3)
+  })
+})
+
 describe('an older host', () => {
   test('one that does not say it answers whose turn is not asked, and the list is as it was: Working, no Today', async () => {
     const { asked } = show({ answers: OLDER, read: readOf({ items: [item({ id: 'w', state: 'working', label: 'bun test' })] }) })
