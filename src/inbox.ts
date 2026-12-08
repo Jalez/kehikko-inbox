@@ -459,7 +459,7 @@ export function placeOf(item: Pick<InboxItem, 'where'> & Partial<Pick<InboxItem,
   const spaces = item.place?.space
   const kehikko = item.place?.kehikko?.trim() ?? ''
   if (!spaces && !kehikko) return { project: other, above: [], leaf: own && item.where === own ? '' : item.where, kehikko: '' }
-  /* `[]` is Root, the whole project (protocol 2.141.0): a space like any other, said by its name. */
+  /* `[]` is Root, the whole project (protocol 2.142.0): a space like any other, said by its name. */
   const path = spaces?.length === 0 ? [ROOT_NAME] : (spaces ?? []).map((step) => step.name.trim()).filter(Boolean)
   if (path[0] !== undefined && sameName(path[0], own)) path.shift()
   const adds = kehikko && !(item.here && !project) && !sameName(kehikko, own) && !path.some((name) => sameName(name, kehikko))
