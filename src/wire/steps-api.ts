@@ -33,27 +33,46 @@ const entries = <S extends z.ZodTypeAny>(list: readonly unknown[], schema: S): z
 export const EPICS_READ = 24
 
 /**
+ * What a page keeps between reads of whose turn steps are: the epics and the steps' titles, which move only with
+ * the epics and the plans (`CONTENT_HOST`, `CONTENT_STEPS`), not with whose turn a step is (`CONTENT_STEP_STATUS`,
+ * which moves on every agent's activity). A fresh one for each project, epic and change of those (#548: every
+ * change of whose turn re-read `epics.list` and every epic's `steps.list` with it).
+ */
+export interface Kept {
+  epics?: { slug: string; title?: string }[]
+  titles: Map<string, Map<string, string | undefined>>
+}
+export const freshKept = (): Kept => ({ titles: new Map() })
+
+/**
  * Every step of the open project's epics (or of `only`), with whose turn the host says it is. An epic
  * that cannot be read is left out, and not one read is thrown; `steps.list` that fails costs only the titles.
+ * `kept`: the epics and titles read before, asked again only where it has none.
  */
-export async function readTurns(request: Request, only: string | null = null): Promise<StepNow[]> {
+export async function readTurns(request: Request, only: string | null = null, kept: Kept = freshKept()): Promise<StepNow[]> {
   const epics = only
     ? [{ slug: only, title: undefined as string | undefined }]
-    : entries(epicsEnvelope.parse(await request('epics.list', {})).epics, epicOf).slice(0, EPICS_READ)
+    : (kept.epics ??= entries(epicsEnvelope.parse(await request('epics.list', {})).epics, epicOf).slice(0, EPICS_READ))
   const failed: unknown[] = []
   const each = await Promise.all(
     epics.map(async ({ slug, title }) => {
-      const [status, listed] = await Promise.all([
+      const had = kept.titles.get(slug)
+      const [status, titles] = await Promise.all([
         request('steps.status', { epic: slug }).then((got) => stepsStatusResult.parse(got).steps),
-        request('steps.list', { epic: slug }).then(
-          (got) => entries(stepsEnvelope.parse(got).steps ?? [], stepOf),
-          () => [],
-        ),
+        had
+          ? Promise.resolve(had)
+          : request('steps.list', { epic: slug }).then(
+              (got) => {
+                const read = new Map(entries(stepsEnvelope.parse(got).steps ?? [], stepOf).map((one) => [`${one.module}\u0001${one.id}`, one.title?.trim()]))
+                kept.titles.set(slug, read)
+                return read
+              },
+              () => new Map<string, string | undefined>(),
+            ),
       ]).catch((error: unknown) => {
         failed.push(error)
-        return [[], []] as const
+        return [[], new Map<string, string | undefined>()] as const
       })
-      const titles = new Map(listed.map((one) => [`${one.module}\u0001${one.id}`, one.title?.trim()]))
       return status.map(
         (one): StepNow => ({
           module: one.module,
