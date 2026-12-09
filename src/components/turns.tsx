@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { CONTENT_HOST, CONTENT_STEPS, CONTENT_STEP_RECORD, CONTENT_STEP_STATUS, contentStamp, type InboxLogRow } from 'kehikot-module-protocol'
+import { CONTENT_HOST, CONTENT_STEPS, CONTENT_STEP_RECORD, CONTENT_STEP_STATUS, type InboxLogRow } from 'kehikot-module-protocol'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from 'kehikot-module-protocol/client/ui'
 
 import { Ring, Row, TurnMark } from '@/components/parts'
@@ -9,7 +9,13 @@ import { exactTime, placeOf, scopeOf, shortTime, type Where } from '@/inbox'
 import { NOTHING_TODAY, TODAY_TITLE, TODAY_WORDS, startOfDay, stepAt, stepBy, stepKey, stepState, todayOf, type StepNow, type TodayRow, type Turn } from '@/turns'
 import type { InboxApi } from '@/wire/inbox-api'
 import { answersRecords, answersTurns, freshKept, readRecords, readTurns } from '@/wire/steps-api'
+import { useMoved } from '@/wire/moved'
 import type { Host } from '@/wire/use-kehikot'
+
+/** What whose turn a step is moves with; what the epics and their titles move with; what a step's record moves with. */
+const STATUS_SOURCES = [CONTENT_STEP_STATUS, CONTENT_STEPS, CONTENT_HOST]
+const PLAN_SOURCES = [CONTENT_STEPS, CONTENT_HOST]
+const RECORD_SOURCES = [CONTENT_STEP_RECORD]
 
 /**
  * The open project's steps, by whose turn the host says each is (`steps.status`), or null: a host that
@@ -23,9 +29,10 @@ export function useTurns(host: Host, where: Where, shownAt: number): StepNow[] |
   /* Space: steps are still read per top-level space (`steps.status { epic }`), so a Space container reads its top-level
      space's steps until a step names its own space; with none open, the whole project. */
   const only = where === 'here' ? (host.epic ?? null) : null
-  const stamp = contentStamp(host.context?.content, { sources: [CONTENT_STEP_STATUS, CONTENT_STEPS, CONTENT_HOST] })
+  /* Moved only by NEWER news of these sources, never by a change the host pushed out of its list (`useMoved`, #548). */
+  const stamp = useMoved(host.context?.content, STATUS_SOURCES, host.projectPath)
   /* The epics and titles move only with the epics and the plans: kept until those do (`Kept`). */
-  const planStamp = contentStamp(host.context?.content, { sources: [CONTENT_STEPS, CONTENT_HOST] })
+  const planStamp = useMoved(host.context?.content, PLAN_SOURCES, host.projectPath)
   const kept = useMemo(() => freshKept(), [host.projectPath, only, planStamp])
   const [steps, setSteps] = useState<StepNow[] | null>(null)
   /* One read at a time: news while one is out is read once when it lands, however much came (#548). */
@@ -115,7 +122,7 @@ export function Today({
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<TodayRow[] | null>(null)
   const records = answersRecords(host.answers)
-  const recordStamp = contentStamp(host.context?.content, { sources: [CONTENT_STEP_RECORD] })
+  const recordStamp = useMoved(host.context?.content, RECORD_SOURCES, host.projectPath)
   const day = startOfDay(now)
   const stepsSaid = steps.map(stepKey).join('\n')
 

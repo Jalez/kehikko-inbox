@@ -8,6 +8,7 @@ import { Screen } from '../src/app.tsx'
 import { DEFAULT_FILTER, type Filter } from '../src/inbox.ts'
 import { NOTHING_NEEDS_YOU, NOTHING_TODAY, startOfDay, stepState, todayOf, turnGroups, type StepNow } from '../src/turns.ts'
 import { inboxApi } from '../src/wire/inbox-api.ts'
+import { heardMoved } from '../src/wire/moved.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
 import { item, readOf } from './fixtures.ts'
 
@@ -194,6 +195,30 @@ describe('whose turn moving often (#548)', () => {
     await waitFor(() => expect(count('steps.list')).toBe(2))
   })
 
+  test('unchanged steps cause no re-read: other modules’ news that pushes the steps’ change out of the host’s list reads nothing', async () => {
+    const { asked, rerender } = show()
+    const count = (method: string) => asked.filter((one) => one.method === method).length
+    await waitFor(() => expect(count('steps.status')).toBe(1))
+    const steps = { source: 'step-status', epic: 'auth', at: iso(NOW + 1000) }
+    const plans = { source: 'steps', epic: 'auth', at: iso(NOW + 1000) }
+    act(() => rerender({ context: { content: [plans, steps] } as never }))
+    await waitFor(() => expect(count('steps.status')).toBe(2))
+    await new Promise((done) => setTimeout(done, 20))
+    const before = { status: count('steps.status'), list: count('steps.list'), epics: count('epics.list') }
+    /* Busy agent modules announce; the host keeps only the newest changes, so the steps' ones leave the list and come back as they were. */
+    for (let n = 0; n < 20; n += 1) {
+      const others = Array.from({ length: 3 }, (_, k) => ({ source: `kehikot.agent${k}`, epic: null, at: iso(NOW + 2000 + n * 10 + k) }))
+      act(() => rerender({ context: { content: n % 2 ? others : [plans, steps, ...others] } as never }))
+      await new Promise((done) => setTimeout(done, 2))
+    }
+    await new Promise((done) => setTimeout(done, 20))
+    expect({ status: count('steps.status'), list: count('steps.list'), epics: count('epics.list') }).toEqual(before)
+    /* Real news of whose turn still reads whose turn, and only that. */
+    act(() => rerender({ context: { content: [plans, { ...steps, at: iso(NOW + 9000) }] } as never }))
+    await waitFor(() => expect(count('steps.status')).toBe(before.status + 1))
+    expect(count('steps.list')).toBe(before.list)
+  })
+
   test('news while a read is out is read once when it lands', async () => {
     let release: (() => void) | null = null
     let statusAsks = 0
@@ -291,6 +316,24 @@ describe('Today', () => {
     fireEvent.click(within(today).getByRole('button', { name: /Today/ }))
     await waitFor(() => expect(labels(today)).toEqual(['bun test passed']))
     expect(asked.some((one) => one.method === 'record.read')).toBe(false)
+  })
+})
+
+describe('the host’s content news, heard (#548)', () => {
+  const SOURCES = ['step-status', 'steps']
+  test('only a newer instant of a source it reads is news: said again, left the list, or another source’s is not', () => {
+    const known = new Map<string, number>()
+    const a = { source: 'step-status', epic: 'auth', at: iso(NOW) }
+    expect(heardMoved(known, [a], SOURCES)).toBe(true)
+    expect(heardMoved(known, [a], SOURCES)).toBe(false)
+    expect(heardMoved(known, [], SOURCES)).toBe(false)
+    expect(heardMoved(known, [{ source: 'kehikot.claude', epic: null, at: iso(NOW + 5) }], SOURCES)).toBe(false)
+    expect(heardMoved(known, [a], SOURCES)).toBe(false)
+    expect(heardMoved(known, [{ ...a, at: iso(NOW - 5) }], SOURCES)).toBe(false)
+    expect(heardMoved(known, [{ ...a, at: iso(NOW + 1) }], SOURCES)).toBe(true)
+    expect(heardMoved(known, [{ source: 'steps', epic: 'auth', at: iso(NOW) }], SOURCES)).toBe(true)
+    expect(heardMoved(known, [{ ...a, epic: 'billing' }], SOURCES)).toBe(true)
+    expect(heardMoved(known, [{ ...a, at: 'not a time' }], SOURCES)).toBe(false)
   })
 })
 
