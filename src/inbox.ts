@@ -719,8 +719,8 @@ export const SMALL_BELOW = 96
 /* ---- items no space names ---- */
 
 /**
- * The one line under the items waiting to be adopted. Adopting is an agent's, with the host's adopt skill,
+ * The one line under the items waiting to be adopted. Adopting is an agent's, with the host's kehikko-spaces skill (which adopts),
  * typed by the person in any agent conversation; the Inbox offers no adopt press.
  */
-export const ADOPT_SKILL_SAID = 'To adopt these, type /kehikko-adopt in any agent conversation: it goes through them and asks you where it is unsure.'
+export const ADOPT_SKILL_SAID = 'To adopt these, type /kehikko-spaces in any agent conversation: it goes through them and asks you where it is unsure.'
 export const UNDO_WORDS = 'Undo'
