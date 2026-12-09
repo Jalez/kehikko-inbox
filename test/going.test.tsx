@@ -27,10 +27,12 @@ describe('the words of going there', () => {
   })
 
   test('Root is a place like any other: an item in it goes to Root (protocol 2.142.0)', () => {
-    /* Set after parsing: the protocol this module is built against (before 2.142.0) reads `[]` as no space. */
-    const root = (place: InboxItem['place']) => ({ ...at(undefined), place })
-    expect(label(root({ space: [] }), PORTAL)).toBe('Go to Root in Portal')
-    expect(label(root({ space: [], kehikko: 'Wide' }))).toBe('Go to Root on Wide')
+    /* Through the protocol's own parse (`item` parses with `inboxItemSchema`): `[]` is Root, kept, not dropped as no space. */
+    expect(at({ space: [] }).place).toEqual({ space: [] })
+    expect(label(at({ space: [] }), PORTAL)).toBe('Go to Root in Portal')
+    expect(label(at({ space: [], kehikko: 'Wide' }))).toBe('Go to Root on Wide')
+    /* No space at all is still no place: no button. */
+    expect(label(at({ kehikko: 'Wide' }))).toBeNull()
   })
 
   test('the project alone; and never "Go to <module>": an item naming no space offers no way there (#561)', () => {
