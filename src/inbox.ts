@@ -1,4 +1,4 @@
-import { INBOX_GO_LABEL, INBOX_GO_TO_LABEL, inSubtree, type InboxItem, type SpaceLike, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
+import { INBOX_GO_LABEL, INBOX_GO_TO_LABEL, ROOT_SPACE_NAME, inSubtree, type InboxItem, type SpaceLike, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
 
 /**
  * The Inbox's rules, pure: which item goes in which section and in what order, what a row says,
@@ -458,9 +458,6 @@ const sameName = (a: string, b: string | null | undefined): boolean => a.trim().
  * spaces, and the kehikko this page stands on (`here`). Without the pieces (a host before 2.112.0, a
  * place it can only say in words, a row of Earlier from before 2.113.0), the host's words (`where`).
  */
-/** Root's name, as the protocol's `ROOT_SPACE_NAME` (2.137.0) says it. */
-export const ROOT_NAME = 'Root'
-
 export function placeOf(item: Pick<InboxItem, 'where'> & Partial<Pick<InboxItem, 'place' | 'here'>>, project?: { name: string }, mine?: string | null): Place {
   const other = project?.name ?? ''
   const own = project ? project.name : mine
@@ -468,7 +465,7 @@ export function placeOf(item: Pick<InboxItem, 'where'> & Partial<Pick<InboxItem,
   const kehikko = item.place?.kehikko?.trim() ?? ''
   if (!spaces && !kehikko) return { project: other, above: [], leaf: own && item.where === own ? '' : item.where, kehikko: '' }
   /* `[]` is Root, the whole project (protocol 2.142.0): a space like any other, said by its name. */
-  const path = spaces?.length === 0 ? [ROOT_NAME] : (spaces ?? []).map((step) => step.name.trim()).filter(Boolean)
+  const path = spaces?.length === 0 ? [ROOT_SPACE_NAME] : (spaces ?? []).map((step) => step.name.trim()).filter(Boolean)
   if (path[0] !== undefined && sameName(path[0], own)) path.shift()
   const adds = kehikko && !(item.here && !project) && !sameName(kehikko, own) && !path.some((name) => sameName(name, kehikko))
   const leaf = path.pop()
