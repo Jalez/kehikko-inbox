@@ -110,7 +110,7 @@ test('no act is an agent’s: none is a server’s, in the header or the footer,
     expect((SERVER_METHODS as readonly string[]).includes(one)).toBe(false)
     expect(actNeedsPress(one, {})).toBe(true)
   }
-  expect(headerItems(DEFAULT_FILTER).map((one) => one.id)).toEqual(['show', 'where'])
+  expect(headerItems(DEFAULT_FILTER).map((one) => one.id)).toEqual(['show'])
   expect(footerItems({ tally: { needs: 0, working: 0, finished: 0, elsewhere: 0, notices: 2 }, next: null, trouble: null }).map((one) => one.id)).toEqual(['count', 'next'])
   expect(answer('POST', '/mcp', new URLSearchParams(), {}, null)?.status).toBe(404)
 })
@@ -235,8 +235,9 @@ describe('the section', () => {
     const at = show(board, { filter: { show: 'all', where: 'here' } })
     await section()
     expect(texts()).toEqual(['notice 1'])
-    fireEvent.click(screen.getByRole('button', { name: '1 for other places in this project' }))
-    expect(at.filter().where).toBe('project')
+    /* Said, not pressed: what the Inbox shows is its container's scope. */
+    expect(screen.getByText('1 for other places in this project')).toBeTruthy()
+    expect(at.filter().where).toBe('here')
     cleanup()
     const needs = show(board, { filter: { show: 'needs', where: 'everywhere' } })
     await waitFor(() => expect(needs.boards().length).toBe(1))

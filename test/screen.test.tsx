@@ -61,6 +61,9 @@ function show(read: InboxReadResult, extra: Record<string, (params: Record<strin
   return { ...fake, rendered, rerender: (signal: Signal | null) => rendered.rerender(view(signal)) }
 }
 
+/** A container at Space, standing in Auth. */
+const AUTH_SPACE = { id: 'auth', path: [{ id: 'auth', name: 'Auth' }], picked: [] }
+
 const bodyNow = () => within(document.querySelector('[data-body]') as HTMLElement)
 /** Where every fixture's item is, as its button says it. */
 const GO = 'Go to part 1 · Wide · Auth'
@@ -119,26 +122,27 @@ describe('the list', () => {
   test('This project: other projects are left out, and one line says what needs you there and goes to All projects', async () => {
     const onFilter = mock((_: Filter) => {})
     const { asked, footers } = show(readOf({ elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'one' }), item({ id: 'p', label: 'two' })] }] }), {}, { filter: { show: 'needs', where: 'project' }, onFilter })
-    const line = await screen.findByRole('button', { name: '2 need you in other projects' })
+    const line = await screen.findByText('2 need you in other projects')
     expect(screen.queryByText('one')).toBeNull()
     expect(document.querySelector('[data-slot="empty-title"]')?.textContent).toBe('Nothing needs you in this project')
     expect(JSON.stringify(footers.at(-1))).toContain('Nothing needs you here · 2 need you in other projects')
     expect((footers.at(-1)!.find((one) => one.id === 'next') as { disabled: string }).disabled).toBe('Nothing needs you in this project. 2 need you in other projects.')
-    fireEvent.click(line)
-    expect(onFilter).toHaveBeenCalledWith({ show: 'needs', where: 'everywhere' })
+    /* Said, not a press: the container's scope This computer is what shows every project. */
+    expect(line.tagName).toBe('P')
+    expect(onFilter).not.toHaveBeenCalled()
     expect(acts(asked)).toEqual([])
   })
 
-  test('This kehikko groups what is about the whole project, and leaves other projects out', async () => {
+  test('This space shows its subtree only: not what is about the whole project, not other projects', async () => {
     show(
-      readOf({ items: [item({ id: 'p', project: true, label: 'Which epic?' }), item({ id: 'h', label: 'here' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }] }),
+      readOf({ items: [item({ id: 'p', project: true, label: 'Which epic?' }), item({ id: 'h', label: 'here', place: { space: [{ id: 'auth', name: 'Auth' }] } })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }] }),
       {},
-      { filter: { show: 'all', where: 'here' } },
+      { host: { context: { scope: 'epic', space: AUTH_SPACE } as unknown as Host['context'] } },
     )
-    const project = await screen.findByRole('region', { name: 'this project' })
-    expect(project.textContent).toContain('Which epic?')
+    await screen.findByText('here')
+    expect(screen.queryByText('Which epic?')).toBeNull()
     expect(screen.queryByText('over there')).toBeNull()
-    expect(screen.getByRole('button', { name: '1 needs you in other projects' })).toBeTruthy()
+    expect(screen.getByText('1 needs you in other projects')).toBeTruthy()
   })
 })
 
@@ -263,7 +267,7 @@ describe('acts are the person’s presses, with the right params', () => {
   })
 
   test('mark finished as seen, in the kehikko the filter shows', async () => {
-    const { asked } = show(readOf({ items: [item({ id: 'd', state: 'done' })] }), {}, { filter: { show: 'all', where: 'here' } })
+    const { asked } = show(readOf({ items: [item({ id: 'd', state: 'done', place: { space: [{ id: 'auth', name: 'Auth' }] } })] }), {}, { host: { context: { scope: 'epic', space: AUTH_SPACE } as unknown as Host['context'] } })
     fireEvent.click(await screen.findByRole('button', { name: 'Mark finished as seen' }))
     await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.act', params: { do: 'seen-all', scope: 'here' } }]))
   })
@@ -517,14 +521,11 @@ describe('a host older than the Inbox', () => {
 })
 
 describe('the header', () => {
-  test('declares the two switches, on the filter it is given', async () => {
+  test('declares its one switch, on the filter it is given: where is the container’s scope', async () => {
     const shown = show(readOf(), {}, { filter: { show: 'needs', where: 'here' } })
     await waitFor(() => expect(shown.headers.length).toBeGreaterThan(0))
     const items = shown.headers.at(-1) as { id: string; value: string }[]
-    expect(items.map((one) => [one.id, one.value])).toEqual([
-      ['show', 'needs'],
-      ['where', 'here'],
-    ])
+    expect(items.map((one) => [one.id, one.value])).toEqual([['show', 'needs']])
   })
 })
 
@@ -555,14 +556,11 @@ describe('an empty Inbox', () => {
     expect(onFilter).toHaveBeenCalledWith({ show: 'all', where: 'everywhere' })
   })
 
-  test('because of the scope: names Where, and offers This project', async () => {
-    const onFilter = mock((_: Filter) => {})
-    show(readOf({ items: [item({ id: 'o', here: false })] }), {}, { filter: { show: 'all', where: 'here' }, onFilter })
+  test('because of the scope: says to set the container’s scope to Project, and offers no switch of its own', async () => {
+    show(readOf({ items: [item({ id: 'o', place: { space: [{ id: 'billing', name: 'Billing' }] } })] }), {}, { host: { context: { scope: 'epic', space: AUTH_SPACE } as unknown as Host['context'] } })
     const shown = await seen()
-    expect(shown.querySelector('[data-slot="empty-description"]')?.textContent).toContain('Switch Where to This project')
-    expect(within(shown).queryByRole('button', { name: 'Show everything' })).toBeNull()
-    fireEvent.click(within(shown).getByRole('button', { name: 'Show this project' }))
-    expect(onFilter).toHaveBeenCalledWith({ show: 'all', where: 'project' })
+    expect(shown.querySelector('[data-slot="empty-description"]')?.textContent).toContain('scope to Project')
+    expect(within(shown).queryByRole('button')).toBeNull()
   })
 
   test('a small container: just "Nothing needs you" in the line', async () => {
@@ -823,5 +821,37 @@ describe('one row an item', () => {
     )
     await screen.findByText('mine')
     expect([...document.querySelectorAll('[data-line]')].map((one) => one.querySelector('[data-place]')?.textContent ?? null)).toEqual([null, 'Other'])
+  })
+})
+
+describe('the container’s scope is what the Inbox shows (one rule, no Inbox exemption)', () => {
+  const at = (...ids: string[]) => ({ space: ids.map((id) => ({ id, name: id[0]!.toUpperCase() + id.slice(1) })) })
+  const read = readOf({
+    items: [
+      item({ id: 'a', module: 'kehikot.a', by: 'A', label: 'in auth', place: at('auth') }),
+      item({ id: 'e', module: 'kehikot.e', by: 'E', label: 'deep in errors', place: at('auth', 'login', 'errors') }),
+      item({ id: 'b', module: 'kehikot.b', by: 'B', label: 'in billing', place: at('billing') }),
+      item({ id: 'p', module: 'kehikot.p', by: 'P', label: 'about the project', project: true }),
+    ],
+  })
+  const spaceAt = (...ids: string[]) => ({ id: ids.at(-1)!, path: ids.map((id) => ({ id, name: id })), picked: [] })
+  const labels = ['in auth', 'deep in errors', 'in billing', 'about the project']
+  const shown = () => labels.filter((label) => screen.queryByText(label) !== null)
+
+  for (const [name, ids, expected] of [
+    ['Space at depth 1: Auth and everything under it', ['auth'], ['in auth', 'deep in errors']],
+    ['Space at depth 3: Errors alone', ['auth', 'login', 'errors'], ['deep in errors']],
+  ] as const) {
+    test(name, async () => {
+      show(read, {}, { host: { context: { scope: 'epic', space: spaceAt(...ids) } as unknown as Host['context'] } })
+      await screen.findByText(expected[0])
+      expect(shown()).toEqual([...expected])
+    })
+  }
+
+  test('Project: the whole project', async () => {
+    show(read, {}, { host: { context: { scope: 'project', space: null } as unknown as Host['context'] } })
+    await screen.findByText('in auth')
+    expect(shown()).toEqual(labels)
   })
 })

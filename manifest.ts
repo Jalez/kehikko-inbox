@@ -41,17 +41,16 @@ export const MANIFEST: Manifest = manifestSchema.parse({
     'what is working and what finished. Only the person acts on it. To put something in it, report it ' +
     'from your module; to read it, use the host’s own read_inbox tool.',
   entry: '/app',
+  /* The container's scope says what it shows, by the one rule every module goes by: This computer is every
+     project, Project is this one, Space is the open space and every space under it, at any depth. */
   modes: [
-    {
-      id: 'inbox',
-      label: 'Inbox',
-      scope: 'machine',
-      scopeSays: 'what needs you, is working and finished in every project, or only in this one, as its header says',
-    },
+    { id: 'inbox', label: 'Inbox', scope: 'machine', scopeSays: 'what needs you, is working and finished in every project on this computer' },
+    { id: 'inbox-project', label: 'Inbox', scope: 'project', scopeSays: 'what needs you, is working and finished in this project' },
+    { id: 'inbox-space', label: 'Inbox', scope: 'epic', scopeSays: 'what needs you, is working and finished in the open space and every space under it' },
   ],
   extensions: { emits: [], consumes: [] },
   reacts: [],
-  partless: 'The Inbox is the person’s across every project, epic and kehikko; it sits above any one epic’s parts.',
+  partless: 'The Inbox shows a space and everything under it, at any depth, as its container’s scope says; it is not about one space’s parts.',
   help: {
     summary: 'What the modules need from you, are doing and have said, in one list.',
     sections: [

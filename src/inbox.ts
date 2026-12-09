@@ -1,4 +1,4 @@
-import { INBOX_GO_LABEL, INBOX_GO_TO_LABEL, type InboxItem, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
+import { INBOX_GO_LABEL, INBOX_GO_TO_LABEL, inSubtree, type InboxItem, type SpaceLike, type InboxKey, type InboxNextKey, type InboxReadResult, type InboxScope } from 'kehikot-module-protocol'
 
 /**
  * The Inbox's rules, pure: which item goes in which section and in what order, what a row says,
@@ -11,15 +11,30 @@ export type Show = 'all' | 'needs'
 export const SHOWS: readonly Show[] = ['all', 'needs']
 
 /**
- * Where they are from: every project on this computer (the default), this project, or this kehikko.
- *
- * `everywhere` is the id All projects has always been pressed and kept by: until 2.5.0 it was the
- * default and meant this project. So a container that kept it, and an agent that presses it, is on
- * All projects, with nothing to convert and nobody held to one project. This project is the new id.
+ * Where they are from: every project on this computer (the default), this project, or this space and every
+ * space under it. It is the CONTAINER'S SCOPE (`whereOf`), the one rule every module goes by: This computer,
+ * Project, Space. The Inbox has no switch of its own for it.
  */
 export type Where = 'everywhere' | 'project' | 'here'
 export const WHERES: readonly Where[] = ['everywhere', 'project', 'here']
-export const WHERE_WORDS: Record<Where, string> = { everywhere: 'All projects', project: 'This project', here: 'This kehikko' }
+export const WHERE_WORDS: Record<Where, string> = { everywhere: 'All projects', project: 'This project', here: 'This space' }
+
+/**
+ * What a container's scope (`context.scope`) shows: This computer is every project, Project is this one, Space
+ * (and Sub-space) the open space and its subtree. On "All spaces" a Space container is told `project`: Root,
+ * which is the whole project.
+ */
+export function whereOf(scope: string | null | undefined): Where {
+  if (scope === 'project') return 'project'
+  if (scope === 'epic' || scope === 'part') return 'here'
+  return 'everywhere'
+}
+
+/** Whether an item is in the space's subtree (`inSubtree`, the protocol's one rule): what names no space is the project's, not the space's. */
+export function inSpace(item: Pick<InboxItem, 'place'>, space: SpaceLike | null | undefined): boolean {
+  const ids = item.place?.space?.map((step) => step.id) ?? []
+  return ids.length > 0 && inSubtree(space, ids)
+}
 
 /**
  * The scope the host's Earlier and bulk acts take. The protocol's `everywhere` is everywhere in ONE
@@ -173,7 +188,7 @@ export const finishedLongAgo = (item: Pick<InboxItem, 'state' | 'seen' | 'go' | 
   item.state === 'done' && !item.seen && !item.go && now - item.entered >= FINISHED_KEPT_MS
 
 export interface Arranged extends Sections {
-  /** In "This kehikko", what is about the whole project, in its own group: needs and working. Its finished are in `finished`. */
+  /** What is about the whole project, in its own group: no scope has one now (a Space shows only its subtree). */
   project: Shown[]
   /** How many things need the person in the projects the list leaves out: none under All projects. */
   elsewhere: number
@@ -184,16 +199,16 @@ export interface Arranged extends Sections {
  *
  * - **All projects** (`where: 'everywhere'`): this project's items and the other projects' in the
  *   same sections, each of another project's with that project.
- * - **This project**: only this project's. **This kehikko** (`here`): only those that belong to this
- *   kehikko, and in their own group "This project" the ones about the whole project (`project`). Both
- *   leave the other projects out, and count what needs the person there (`elsewhere`).
+ * - **This project**: only this project's. **This space** (`here`): only those in the container's space or
+ *   any space under it (`inSpace`). Both leave the other projects out, and count what needs the person
+ *   there (`elsewhere`).
  * - **Needs you only** (`show: 'needs'`): only what needs the person; nothing working, finished or seen.
  *
  * Finished is one list in every scope, the project's own among them: the page folds it into one line
  * under what needs the person. Given `now`, what finished a day ago and nobody went to is among the seen
  * (`finishedLongAgo`).
  */
-export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filter: Filter, now?: number): Arranged {
+export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filter: Filter, now?: number, space?: SpaceLike | null): Arranged {
   const wanted = ({ item }: Shown) => filter.show === 'all' || item.state === 'attention'
   const aged = (item: InboxItem): InboxItem => (now !== undefined && finishedLongAgo(item, now) ? { ...item, seen: true } : item)
   const mine: Shown[] = read.items.map((item) => ({ item: aged(item) }))
@@ -208,15 +223,8 @@ export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filt
   const elsewhere = theirs.filter(({ item }) => item.state === 'attention').length
   const items = mine.filter(wanted)
   if (filter.where === 'project') return { ...sectionsOf(items), project: [], elsewhere }
-  const here = sectionsOf(items.filter(({ item }) => item.here && !item.project))
-  const about = sectionsOf(items.filter(({ item }) => item.project))
-  return {
-    ...here,
-    finished: perProject([...here.finished, ...about.finished], newestFirst),
-    seen: perProject([...here.seen, ...about.seen], newestFirst),
-    project: [...about.needs, ...about.working],
-    elsewhere,
-  }
+  /* Space: the open space and every space under it, at any depth — and nothing else, not the project's own. */
+  return { ...sectionsOf(items.filter(({ item }) => inSpace(item, space))), project: [], elsewhere }
 }
 
 /** Whether any of these is another project's. */
@@ -559,7 +567,7 @@ export const OLD_HOST =
 
 /** "Nothing needs you", and where: said for what the list shows and no wider. */
 export const nothingTitle = (where: Where): string =>
-  where === 'everywhere' ? 'Nothing needs you' : where === 'project' ? 'Nothing needs you in this project' : 'Nothing needs you on this kehikko'
+  where === 'everywhere' ? 'Nothing needs you' : where === 'project' ? 'Nothing needs you in this project' : 'Nothing needs you in this space'
 
 /** "2 need you in other projects": the way to All projects from a list that leaves them out. */
 export const elsewhereWords = (count: number): string => `${count} ${count === 1 ? 'needs' : 'need'} you in other projects`
@@ -600,11 +608,11 @@ export const forgetWords = (where: Where): string => (where === 'everywhere' ? '
 export const isNothing = (arranged: Arranged): boolean =>
   arranged.needs.length + arranged.working.length + arranged.finished.length + arranged.project.length === 0
 
-/** The line under "Nothing needs you": why the list is empty, by the filter and the scope. `moreElsewhere`: this project has rows on other kehikot. */
+/** The line under "Nothing needs you": why the list is empty, by the filter and the scope. `moreElsewhere`: this project has rows outside this space. */
 export function emptyWords({ filter, hiddenByFilter, moreElsewhere }: { filter: Filter; hiddenByFilter: boolean; moreElsewhere: boolean }): string {
   if (hiddenByFilter) return 'Only what needs you is shown. Other things are going on.'
-  if (moreElsewhere) return 'Nothing on this kehikko. Switch Where to This project to see the others.'
-  if (filter.where === 'here') return 'Nothing on this kehikko right now.'
+  if (moreElsewhere) return 'Nothing in this space. Set the container’s scope to Project to see the rest of the project.'
+  if (filter.where === 'here') return 'Nothing in this space or under it right now.'
   return filter.where === 'project' ? 'Nothing in this project right now.' : 'Nothing in any project right now.'
 }
 

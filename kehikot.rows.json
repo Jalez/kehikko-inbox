@@ -19,27 +19,6 @@
           }
         ],
         "value": "all"
-      },
-      {
-        "kind": "switch",
-        "id": "where",
-        "label": "Where",
-        "agents": true,
-        "options": [
-          {
-            "id": "everywhere",
-            "label": "All projects"
-          },
-          {
-            "id": "project",
-            "label": "This project"
-          },
-          {
-            "id": "here",
-            "label": "This kehikko"
-          }
-        ],
-        "value": "everywhere"
       }
     ],
     "footer": [
@@ -73,27 +52,6 @@
           }
         ],
         "value": "all"
-      },
-      {
-        "kind": "switch",
-        "id": "where",
-        "label": "Where",
-        "agents": true,
-        "options": [
-          {
-            "id": "everywhere",
-            "label": "All projects"
-          },
-          {
-            "id": "project",
-            "label": "This project"
-          },
-          {
-            "id": "here",
-            "label": "This kehikko"
-          }
-        ],
-        "value": "everywhere"
       }
     ],
     "footer": [
@@ -142,27 +100,6 @@
           }
         ],
         "value": "needs"
-      },
-      {
-        "kind": "switch",
-        "id": "where",
-        "label": "Where",
-        "agents": true,
-        "options": [
-          {
-            "id": "everywhere",
-            "label": "All projects"
-          },
-          {
-            "id": "project",
-            "label": "This project"
-          },
-          {
-            "id": "here",
-            "label": "This kehikko"
-          }
-        ],
-        "value": "here"
       }
     ],
     "footer": [
@@ -211,27 +148,6 @@
           }
         ],
         "value": "all"
-      },
-      {
-        "kind": "switch",
-        "id": "where",
-        "label": "Where",
-        "agents": true,
-        "options": [
-          {
-            "id": "everywhere",
-            "label": "All projects"
-          },
-          {
-            "id": "project",
-            "label": "This project"
-          },
-          {
-            "id": "here",
-            "label": "This kehikko"
-          }
-        ],
-        "value": "everywhere"
       }
     ],
     "footer": [
@@ -282,27 +198,6 @@
           }
         ],
         "value": "all"
-      },
-      {
-        "kind": "switch",
-        "id": "where",
-        "label": "Where",
-        "agents": true,
-        "options": [
-          {
-            "id": "everywhere",
-            "label": "All projects"
-          },
-          {
-            "id": "project",
-            "label": "This project"
-          },
-          {
-            "id": "here",
-            "label": "This kehikko"
-          }
-        ],
-        "value": "everywhere"
       }
     ],
     "footer": [
