@@ -76,14 +76,22 @@ export const goWords = (item: Pick<InboxItem, 'go'>): string | null => (item.go 
 
 /**
  * The host's own questions, the only ones answered from the Inbox: the list, exactly, and the item's
- * id. A retired module's Uninstall / Not now, a tracker item's adoption (its own bar), a proposed
- * notice's Keep / Decline (its own controls). The host's `HOST_QUESTIONS` says the same; this table is
- * what a page on a host before it goes by, where a module's item may still carry `question`.
+ * id — the host's `HOST_QUESTIONS` answered by `answer`, `adopt` and `keep`, kept level with it. A retired module's
+ * Uninstall / Not now, a tracker item's adoption (its own bar), a proposed notice's Keep / Decline (its own
+ * controls), an agent's proposal to clear items (Clear them / Keep them), a quiet worktree and the tidy offer, a
+ * space an agent finished (Reopen), the move into the tree of spaces (Move it / Try again), and an agent's ask to
+ * restart a module. A list missing here shows its question as text with no buttons, and nobody can answer it
+ * (kehikko#743). This table is also what a page on an older host goes by, where a module's item may carry `question`.
  */
 const HOST_ANSWERS: Readonly<Record<string, RegExp>> = {
   'kehikko.modules': /^retired-installed$/,
   'kehikko.trackers': /./,
   'kehikko.notices': /^notice:[1-9]\d{0,14}:[1-9]\d{0,14}$/,
+  'kehikko.clearing': /^proposal:[1-9]\d{0,14}$/,
+  'kehikko.worktrees': /^(?:quiet:\d+|tidy:offer)$/,
+  'kehikko.spaces': /^finished:[1-9]\d{0,14}$/,
+  'kehikko.tree': /^move-to-tree$/,
+  'kehikko.restarts': /^(?:ask|failed):[1-9]\d{0,14}$/,
 }
 
 /** Whether the item's `question` is one of the host's own, answered here. Never by words, choices or prefix. */
