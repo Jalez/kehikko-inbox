@@ -462,7 +462,7 @@ export function Question({
                   title={choice}
                   data-choice=""
                   disabled={sending}
-                  className="block h-6 max-w-full min-w-0 shrink truncate px-2 text-left text-[11px]"
+                  className="data-[lit]:ring-primary block h-6 max-w-full min-w-0 shrink truncate px-2 text-left text-[11px] data-[lit]:ring-2"
                   onClick={() => send({ choice })}
                 >
                   {choice}

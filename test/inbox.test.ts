@@ -327,7 +327,11 @@ describe('questions: the host’s answered here, a module’s in its conversatio
     expect(answerable(item({ id: 'retired-installed', module: 'kehikko.modules', question: q }))).toBe(true)
     expect(answerable(item({ id: 'gh#12', module: 'kehikko.trackers', question: q }))).toBe(true)
     expect(answerable(item({ id: 'notice:3:2', module: 'kehikko.notices', question: q }))).toBe(true)
-    for (const [module, id] of [['kehikko.modules', 'retired-installed-x'], ['kehikko.modulesx', 'retired-installed'], ['kehikko', 'retired-installed'], ['kehikot.claude', 'retired-installed'], ['kehikko.notices', 'notice:0:1'], ['kehikko.settings', 'x'], ['constructor', 'x'], ['__proto__', 'x']] as const) {
+    /* Every list the host answers itself (its `HOST_QUESTIONS`), so Move it and Clear them have their buttons (kehikko#743). */
+    for (const [module, id] of [['kehikko.clearing', 'proposal:1'], ['kehikko.worktrees', 'quiet:4'], ['kehikko.worktrees', 'tidy:offer'], ['kehikko.spaces', 'finished:2'], ['kehikko.tree', 'move-to-tree'], ['kehikko.restarts', 'ask:3'], ['kehikko.restarts', 'failed:3']] as const) {
+      expect(answerable(item({ id, module, question: q }))).toBe(true)
+    }
+    for (const [module, id] of [['kehikko.modules', 'retired-installed-x'], ['kehikko.modulesx', 'retired-installed'], ['kehikko', 'retired-installed'], ['kehikot.claude', 'retired-installed'], ['kehikko.notices', 'notice:0:1'], ['kehikko.settings', 'x'], ['kehikko.tree', 'move-to-tree-x'], ['kehikko.clearing', 'closed:1'], ['constructor', 'x'], ['__proto__', 'x']] as const) {
       expect(answerable(item({ id, module, question: q }))).toBe(false)
     }
     expect(answerable(item({ id: 'retired-installed', module: 'kehikko.modules' }))).toBe(false)

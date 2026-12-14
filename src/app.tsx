@@ -676,6 +676,11 @@ function List({
     if (!highlight) return
     const row = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((one) => one.dataset.key === highlight)
     if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
+    /* Its buttons lit while the row is, the first given the keyboard: what the host went there for (kehikko#743). */
+    const choices = row ? [...row.querySelectorAll<HTMLElement>('[data-choice]')] : []
+    for (const one of choices) one.setAttribute('data-lit', '')
+    choices[0]?.focus({ preventScroll: true })
+    return () => choices.forEach((one) => one.removeAttribute('data-lit'))
   }, [highlight, openRow])
 
   /* The last dismissal, of one or of many, with its Undo: one press takes all of it back. */
