@@ -54,7 +54,7 @@ describe('one item waiting', () => {
     const lines = document.querySelectorAll('[data-adopt-skill]')
     expect(lines).toHaveLength(1)
     expect(lines[0]!.textContent).toBe(ADOPT_SKILL_SAID)
-    expect(ADOPT_SKILL_SAID).toContain('/kehikko-adopt')
+    expect(ADOPT_SKILL_SAID).toContain('/kehikko-spaces')
     /* The line is text, never a press or a link. */
     expect(lines[0]!.querySelector('button, a')).toBeNull()
     await expand()
