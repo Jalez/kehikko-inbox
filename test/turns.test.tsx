@@ -397,3 +397,80 @@ describe('the rules, pure', () => {
     expect(rows.map((one) => [one.by, one.label])).toEqual([['You', 'mine']])
   })
 })
+
+describe('at rest: whose turn is pushed, never asked on a clock (PERFORMANCE, 32 steps.status a minute)', () => {
+  /** Three epics, each with its own steps: `auth` as STATUS, the others one step each. */
+  const EPICS = { epics: [{ slug: 'auth', title: 'Auth' }, { slug: 'billing', title: 'Billing' }, { slug: 'search', title: 'Search' }] }
+  const other = (epic: string) => ({ steps: [{ module: 'kehikot.journeys', id: `${epic}-1`, turn: 'you', why: `${epic} waits.`, runs: [], refs: [] }] })
+  const statusFor = (auth: () => unknown) => (params: Record<string, unknown>) => (params.epic === 'auth' ? auth() : other(String(params.epic)))
+  const titlesFor = (params: Record<string, unknown>) =>
+    params.epic === 'auth' ? TITLES : { steps: [{ module: 'kehikot.journeys', id: `${params.epic}-1`, title: `${params.epic} step` }] }
+  const statusNews = (epic: string | null, n: number) => [{ source: 'step-status', epic, at: iso(NOW + 1000 * n) }]
+  const settle = (ms = 120) => new Promise((done) => setTimeout(done, ms))
+  const project = (auth: () => unknown = () => STATUS, host: Partial<Host> = {}) => {
+    const shown = show({ extra: { 'epics.list': () => EPICS, 'steps.status': statusFor(auth), 'steps.list': titlesFor }, host })
+    const count = () => shown.asked.filter((one) => one.method === 'steps.status').length
+    return { ...shown, count }
+  }
+
+  test('an idle Inbox, on screen and with no news, asks steps.status 0 times over a window', async () => {
+    const { count, rerender } = project()
+    await waitFor(() => expect(count()).toBe(3))
+    /* Other modules' news, and context pushes that say nothing new: none of it is whose turn. */
+    for (let n = 0; n < 10; n += 1) {
+      act(() => rerender({ context: { content: [{ source: `kehikot.agent${n % 3}`, epic: null, at: iso(NOW + n) }] } as never }))
+      await settle(10)
+    }
+    await settle()
+    expect(count()).toBe(3)
+  })
+
+  test('a hidden Inbox asks nothing on news, and reads once, the epics it was told, when it is shown again', async () => {
+    const { count, rerender } = project(undefined, { visible: false })
+    await waitFor(() => expect(count()).toBe(3))
+    const before = count()
+    /* Ten moves of whose turn in `auth` while the container is not on screen. Before: 10 × 3 epics = 30 asks. */
+    for (let n = 1; n <= 10; n += 1) {
+      act(() => rerender({ visible: false, context: { content: statusNews('auth', n) } as never }))
+      await settle(70)
+    }
+    await settle()
+    expect(count() - before).toBe(0)
+    /* Shown again: one read of what was missed, and only of `auth`. */
+    act(() => rerender({ visible: true, context: { content: statusNews('auth', 10) } as never }))
+    await waitFor(() => expect(count() - before).toBe(1))
+    await settle()
+    expect(count() - before).toBe(1)
+  })
+
+  test('news naming one epic asks that epic only, and the change reaches the page; the other epics stay drawn', async () => {
+    let auth: unknown = STATUS
+    const { count, asked, rerender } = project(() => auth)
+    const needs = await region('needs you')
+    await waitFor(() => expect(labels(needs)).toContain('Log in with a passkey'))
+    expect(labels(needs)).toContain('billing step')
+    const before = count()
+    /* Five moves in `auth`, each its own burst. Before: 5 × 3 epics = 15 asks. */
+    for (let n = 1; n <= 5; n += 1) {
+      if (n === 5) auth = { steps: [...STATUS.steps.filter((one) => one.id !== 'login'), { module: 'kehikot.journeys', id: 'someday', turn: 'you', why: 'Now it needs you.', runs: [], refs: [] }] }
+      act(() => rerender({ context: { content: statusNews('auth', n) } as never }))
+      await settle(70)
+    }
+    await settle()
+    expect(count() - before).toBe(5)
+    expect(asked.slice(-5).every((one) => one.method === 'steps.status' && one.params.epic === 'auth')).toBe(true)
+    const now = await region('needs you')
+    await waitFor(() => expect(labels(now)).toContain('Someday thing'))
+    expect(labels(now)).not.toContain('Log in with a passkey')
+    expect(labels(now)).toContain('billing step')
+    expect(labels(now)).toContain('search step')
+  })
+
+  test('news of no one epic still reads them all, once per burst', async () => {
+    const { count, rerender } = project()
+    await waitFor(() => expect(count()).toBe(3))
+    for (let n = 1; n <= 5; n += 1) act(() => rerender({ context: { content: statusNews(null, n) } as never }))
+    await settle()
+    expect(count()).toBe(6)
+  })
+})

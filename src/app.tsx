@@ -235,7 +235,7 @@ export function Screen({
   const board = useMemo<Board>(() => ({ ...boardRead, again: () => (boardRead.again(), reread()) }), [boardRead.board, boardRead.trouble, boardRead.again, reread])
   const names = useMemo(() => spaceNames(placesOf(read, board.board)), [read, board.board])
   /* Whose turn this project's steps are (protocol 2.119.0): null on a host that does not say, and the list is drawn as before. */
-  const turns = useTurns(host, filter.where, shownAt)
+  const turns = useTurns(host, filter.where)
   const notices = filter.show === 'all' && board.board ? shownNotices(board.board.notices, filter.where).shown.length : 0
 
   /* What finished a day ago and nobody went to is Earlier's, read at each new record (`finishedLongAgo`). */
