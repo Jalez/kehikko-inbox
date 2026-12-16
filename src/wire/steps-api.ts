@@ -47,12 +47,14 @@ export const freshKept = (): Kept => ({ titles: new Map() })
 /**
  * Every step of the open project's epics (or of `only`), with whose turn the host says it is. An epic
  * that cannot be read is left out, and not one read is thrown; `steps.list` that fails costs only the titles.
- * `kept`: the epics and titles read before, asked again only where it has none.
+ * `kept`: the epics and titles read before, asked again only where it has none. `among`: only these epics, of
+ * those (news that named them); the rest are not asked.
  */
-export async function readTurns(request: Request, only: string | null = null, kept: Kept = freshKept()): Promise<StepNow[]> {
-  const epics = only
+export async function readTurns(request: Request, only: string | null = null, kept: Kept = freshKept(), among: readonly string[] | null = null): Promise<StepNow[]> {
+  const all = only
     ? [{ slug: only, title: undefined as string | undefined }]
     : (kept.epics ??= entries(epicsEnvelope.parse(await request('epics.list', {})).epics, epicOf).slice(0, EPICS_READ))
+  const epics = among ? all.filter((one) => among.includes(one.slug)) : all
   const failed: unknown[] = []
   const each = await Promise.all(
     epics.map(async ({ slug, title }) => {
