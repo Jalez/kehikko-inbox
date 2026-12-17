@@ -14,7 +14,18 @@ import type { ContentChange } from 'kehikot-module-protocol'
  * list, one said again, or another source's, is not. Pure but for `known`, which it updates.
  */
 export function heardMoved(known: Map<string, number>, content: readonly ContentChange[] | undefined, sources: readonly string[]): boolean {
-  return heardEpics(known, content, sources).length > 0
+  let moved = false
+  for (const one of content ?? []) {
+    if (!sources.includes(one.source)) continue
+    const key = `${one.source}\u0001${one.epic ?? '*'}`
+    const at = Date.parse(one.at)
+    if (Number.isNaN(at)) continue
+    const had = known.get(key)
+    if (had !== undefined && at <= had) continue
+    known.set(key, at)
+    moved = true
+  }
+  return moved
 }
 
 /**
@@ -26,24 +37,4 @@ export function useMoved(content: readonly ContentChange[] | undefined, sources:
   if (state.current.scope !== scope) state.current = { scope, known: new Map(), count: state.current.count + 1 }
   if (heardMoved(state.current.known, content, sources)) state.current.count += 1
   return state.current.count
-}
-
-/**
- * Which epics the host's news says moved, for these sources, since what was heard before: `heardMoved`, naming them.
- * `null` in the list is news of no one epic (several epics moved in one second, or a turn of the Inbox), which a
- * reader takes as any. Empty: nothing new. Pure but for `known`, which it updates.
- */
-export function heardEpics(known: Map<string, number>, content: readonly ContentChange[] | undefined, sources: readonly string[]): (string | null)[] {
-  const moved = new Set<string | null>()
-  for (const one of content ?? []) {
-    if (!sources.includes(one.source)) continue
-    const key = `${one.source}\u0001${one.epic ?? '*'}`
-    const at = Date.parse(one.at)
-    if (Number.isNaN(at)) continue
-    const had = known.get(key)
-    if (had !== undefined && at <= had) continue
-    known.set(key, at)
-    moved.add(one.epic ?? null)
-  }
-  return [...moved]
 }
