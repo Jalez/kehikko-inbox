@@ -133,6 +133,8 @@ export interface RowProps {
   icon?: string
   /** The state in words, said in the tooltip and the open body. */
   state: string
+  /** Whether it needs the person: its line then says `detail`, what it waits for, after the message. */
+  needs?: boolean
   /** The message, on one line here and whole in the body. */
   label: string
   detail?: string
@@ -223,9 +225,11 @@ function PlaceOf({ place: { project, above, leaf, kehikko }, tight = false }: { 
  * Left) closes it: no press on a row goes anywhere. What gives way to the message, and in which order,
  * is `fit.ts`.
  */
-export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, tip, urgent, quiet, quietShort = QUIET_SHORT, heard, count, open, onToggle, highlighted, dim, pressTitle, acts = [], go, unseen, asks, asksLabel, children }: RowProps) {
+export function Row({ rowKey, mark, by, icon, state, needs, label, detail, place, at, tip, urgent, quiet, quietShort = QUIET_SHORT, heard, count, open, onToggle, highlighted, dim, pressTitle, acts = [], go, unseen, asks, asksLabel, children }: RowProps) {
   const body = useId()
   const where = placeWords(place)
+  /* What it waits for, on the line of one that needs the person; a question's line is its own words already. */
+  const why = needs && !asksLabel ? detail : undefined
   const line = useRef<HTMLDivElement>(null)
   useFit(line, JSON.stringify([where, by, label, urgent, quiet, count, asks && !open, go?.offered && go.label, at.short, at.long]))
   const folds = count !== undefined && count > 1
@@ -275,9 +279,15 @@ export function Row({ rowKey, mark, by, icon, state, label, detail, place, at, t
                 </span>
               </Quiet>
             ) : null}
-            <span className="min-w-8 flex-1 truncate" data-label="">
+            <span className={cn('min-w-8 truncate', !why && 'flex-1')} data-label="">
               {label}
             </span>
+            {/* Only what the message leaves: it takes no width of its own, so it never cuts the message or the place. */}
+            {why ? (
+              <span className="text-muted-foreground min-w-0 flex-1 basis-0 truncate" data-why="">
+                {why}
+              </span>
+            ) : null}
             {folds ? <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-1.5 text-[10px] tabular-nums">{count}</span> : null}
           </button>
           {icons.length ? (

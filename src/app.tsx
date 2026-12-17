@@ -507,6 +507,7 @@ const goOf = ({ item, project }: Shown, mine: string | null, onOpen: (key: Inbox
 const bodyOf = ({ item, project }: Shown, now: number, mine: string | null) => ({
   by: item.by,
   state: stateSaid(item),
+  needs: item.state === 'attention',
   urgent: item.priority === 'urgent',
   where: whereSaid(item, project, mine),
   at: timeOf(now, item.entered),

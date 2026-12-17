@@ -239,6 +239,24 @@ describe('acts are the person’s presses, with the right params', () => {
     )
   })
 
+  test('a line says what it waits for after its title; the body and a question’s own words are not said twice', async () => {
+    const why = 'waiting for your permission to use EnterWorktree'
+    show(
+      readOf({
+        items: [
+          item({ id: 'run', label: 'Draw the map', detail: why, asks: { text: why, count: 1, thread: 't1' } }),
+          item({ id: 'ask', label: 'Merge it?', detail: 'asks you to decide', asks: { text: 'Merge it?', count: 1, thread: 't2' } }),
+          item({ id: 'work', label: 'Tidy up', state: 'working', detail: 'working' }),
+        ],
+      }),
+    )
+    const line = (await screen.findByText('Draw the map')).closest('[data-line]')!
+    expect(line.querySelector('[data-label]')!.textContent).toBe('Draw the map')
+    expect(line.querySelector('[data-why]')!.textContent).toBe(why)
+    expect(line.querySelector('[data-label]')!.compareDocumentPosition(line.querySelector('[data-why]')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(document.querySelectorAll('[data-why]')).toHaveLength(1)
+  })
+
   test('a declined act says the host’s sentence', async () => {
     show(readOf({ items: [item({ id: 'a', label: 'ask' })] }), { 'inbox.act': () => ({ outcome: 'declined', changed: 0, why: 'Only your own press can do that.' }) })
     fireEvent.click(await screen.findByRole('button', { name: 'dismiss ask' }))
