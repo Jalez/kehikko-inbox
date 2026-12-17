@@ -653,8 +653,8 @@ function List({
    * folded. What is on screen only; the record is the host's.
    */
   const [heldFinished, setHeldFinished] = useState<Shown[] | null>(null)
-  /* Another filter is another list: it starts folded. */
-  useEffect(() => setHeldFinished(null), [filter.where, filter.show])
+  /* Another filter, or another project, is another list: it starts folded. Kept over a switch, what it held would stand as this project's beside the same items read as the other's. */
+  useEffect(() => setHeldFinished(null), [filter.where, filter.show, host.projectPath])
   const unfoldFinished = () => {
     if (heldFinished) {
       setHeldFinished(null)
