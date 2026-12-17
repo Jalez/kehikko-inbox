@@ -132,6 +132,23 @@ describe('now, by whose turn', () => {
     }
   })
 
+  test('the Finished list, open, is of the project it was opened in: after a switch no item is drawn twice', async () => {
+    const done = item({ id: 'd', state: 'done', label: 'done thing', entered: NOW - 60_000 })
+    let read = readOf({ items: [done] })
+    const { rerender } = show({ extra: { 'inbox.read': () => read } })
+    const finished = await region('finished')
+    fireEvent.click(within(finished).getAllByRole('button', { name: /finished/i })[0]!)
+    expect(labels(finished)).toEqual(['done thing'])
+    /* Another project is opened: the same item is now another project's. */
+    read = readOf({ elsewhere: [{ project: { id: 2, name: 'Other' }, items: [done] }] })
+    act(() => rerender({ projectPath: '/work/second' }))
+    await new Promise((done) => setTimeout(done, 20))
+    const now = await region('finished')
+    const toggle = within(now).getAllByRole('button', { name: /finished/i })[0]!
+    if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+    expect(labels(now)).toEqual(['done thing'])
+  })
+
   test('Needs you is always drawn, and says so when nothing needs you', async () => {
     show()
     const needs = await region('needs you')
