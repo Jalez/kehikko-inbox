@@ -266,6 +266,9 @@ const adoptOf = ({ item, project }: Shown): string | null => (item.adoptable ? `
 /** What several rows say alike: the same of one module with the same second line, asking nothing of their own. Null for one that stands alone. */
 const alikeOf = ({ item }: Shown): string | null => (item.detail && !item.question && !item.asks && !item.says && !item.go ? `${item.state}\u0001${item.detail}` : null)
 
+/** Whether an item needs the person and says why, or asks: it folds with those that say alike, never by its module alone. */
+const standsAlone = ({ item }: Shown): boolean => item.state === 'attention' && Boolean(item.detail || item.question || item.asks)
+
 /** The one conversation a question is of, by the host's key, within its module and project; null for none. */
 const threadOf = ({ item, project }: Shown): string | null => (item.asks?.thread ? `${project?.id ?? ''}\u0001${item.module}\u0001${item.asks.thread}` : null)
 
@@ -273,6 +276,8 @@ const threadOf = ({ item, project }: Shown): string | null => (item.asks?.thread
  * One module's repeats in a section folded into one row, in the order of their first member: a
  * module with `FOLD_FROM` rows or more there is drawn as one row that opens to them, and so are two
  * that say alike (`alikeOf`). Never across projects: a folded row is one project's, so dismissing it is too.
+ * What needs the person for a reason of its own (`standsAlone`) is not among the module's: a permission
+ * prompt is not to be looked for behind "Show all 3 from Claude".
  */
 export function fold(list: readonly Shown[]): Folded[] {
   const moduleOf = ({ item, project }: Shown) => `${project?.id ?? ''}\u0001${item.module}`
@@ -286,11 +291,11 @@ export function fold(list: readonly Shown[]): Folded[] {
     }
     return count
   }
-  const count = tally(moduleOf)
+  const count = tally((one) => (standsAlone(one) ? null : moduleOf(one)))
   const sayingAlike = (one: Shown) => (alikeOf(one) === null ? null : `${moduleOf(one)}\u0001${alikeOf(one)}`)
   const alike = tally(sayingAlike)
   const groupOf = (one: Shown): string | null => {
-    if ((count.get(moduleOf(one)) ?? 0) >= FOLD_FROM) return moduleOf(one)
+    if (!standsAlone(one) && (count.get(moduleOf(one)) ?? 0) >= FOLD_FROM) return moduleOf(one)
     const same = sayingAlike(one)
     return same !== null && (alike.get(same) ?? 0) > 1 ? same : null
   }

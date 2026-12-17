@@ -172,6 +172,18 @@ describe('one module’s repeats fold', () => {
     expect(rows.map((row) => ids(row.members))).toEqual([['a1', 'a2', 'a3'], ['b1'], ['b2']])
   })
 
+  test('what needs the person for a reason of its own is never hidden in the module’s fold', () => {
+    const cut = (id: string) => item({ id, detail: `Background command ${id} failed` })
+    const prompt = item({ id: 'prompt', label: 'Draw the map', detail: 'can’t tell what it’s waiting for' })
+    expect(fold(shown([cut('a'), prompt, cut('b')])).map((row) => ids(row.members))).toEqual([['a'], ['prompt'], ['b']])
+    /* Nor one that asks, whatever else it says: a host may send no conversation for it. */
+    const asks = item({ id: 'asks', asks: { text: 'Merge?', count: 1 } })
+    expect(fold(shown([item({ id: 'x' }), asks, item({ id: 'y' }), item({ id: 'z' })])).map((row) => ids(row.members))).toEqual([['x', 'y', 'z'], ['asks']])
+    /* What is working or finished still folds, whatever each says. */
+    const done = (id: string) => item({ id, state: 'done', detail: `turn ${id} ended` })
+    expect(fold(shown([done('a'), done('b'), done('c')]))).toHaveLength(1)
+  })
+
   test('never across projects, so dismissing a folded row is one project’s', () => {
     const project = { id: 7, name: 'Other' }
     const list: Shown[] = [...shown([item({ id: 'a1' }), item({ id: 'a2' })]), ...['b1', 'b2', 'b3'].map((id) => ({ item: item({ id }), project }))]
