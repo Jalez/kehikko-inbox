@@ -8,7 +8,7 @@ import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ATTENTION, AfterLine, Body, Mark, Question, Quiet, Ring, Row, SectionDismiss, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
 import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/components/notices'
-import { StepRow, Today, useTurns } from '@/components/turns'
+import { Today } from '@/components/turns'
 import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
 import {
@@ -77,7 +77,8 @@ import {
 } from '@/inbox'
 import { placesOf, shownNotices, spaceNames, type SpaceNames } from '@/notices'
 import { useReveal } from '@/reveal'
-import { NOTHING_NEEDS_YOU, TURN_GROUPS, TURN_WORDS, nameFromId, stepKey, turnGroups, type StepNow } from '@/turns'
+import { NOTHING_NEEDS_YOU, TURN_GROUPS, TURN_WORDS, nameFromId } from '@/turns'
+import { answersTurns } from '@/wire/steps-api'
 import { answersNoInbox, answersNoNotices, inboxApi, isTooOld, sentence, type InboxApi } from '@/wire/inbox-api'
 import { useKehikot, type Host } from '@/wire/use-kehikot'
 
@@ -234,8 +235,8 @@ export function Screen({
   /* After an act both are read again: a proposal is an item of the record too. */
   const board = useMemo<Board>(() => ({ ...boardRead, again: () => (boardRead.again(), reread()) }), [boardRead.board, boardRead.trouble, boardRead.again, reread])
   const names = useMemo(() => spaceNames(placesOf(read, board.board)), [read, board.board])
-  /* Whose turn this project's steps are (protocol 2.119.0): null on a host that does not say, and the list is drawn as before. */
-  const turns = useTurns(host, filter.where)
+  /* Now in groups by whose turn, on a host that says whose turn things are (protocol 2.119.0); before it, the list as it was. */
+  const byTurn = host.where === 'hosted' && answersTurns(host.answers)
   const notices = filter.show === 'all' && board.board ? shownNotices(board.board.notices, filter.where).shown.length : 0
 
   /* What finished a day ago and nobody went to is Earlier's, read at each new record (`finishedLongAgo`). */
@@ -358,7 +359,7 @@ export function Screen({
               </p>
             ) : null}
             {read && arranged ? (
-              <List host={host} turns={turns} read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
+              <List host={host} byTurn={byTurn} read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
             ) : null}
           </main>
           {!drawsFooter && tally ? (
@@ -602,7 +603,7 @@ const bySaid = ({ item, project }: Shown) => [project?.name, item.by, stateSaid(
 
 function List({
   host,
-  turns,
+  byTurn,
   read,
   arranged,
   filter,
@@ -621,8 +622,8 @@ function List({
   setSaid,
 }: {
   host: Host
-  /** This project's steps by whose turn, or null: no turn groups, and the list as it was. */
-  turns: StepNow[] | null
+  /** Whether now is drawn in groups by whose turn, with Today under them; else the list as it was. */
+  byTurn: boolean
   read: InboxReadResult
   arranged: Arranged
   filter: Filter
@@ -853,8 +854,8 @@ function List({
   /* Finished is a section like the others: its one Dismiss all beside its title, folded or not. */
   const finishedDismiss = dismissSection(finishedRows, 'Finished')
   const nothing = isNothing(arranged) && finishedRows.length === 0
-  /* Now by whose turn, on a host that says whose turn steps are; else the list as it was. */
-  const groups = turns ? turnGroups(arranged.needs, arranged.working, turns, filter.show) : null
+  /* Every row is an item of the record (`turns.ts`): nothing else is drawn in now. */
+  const groups = byTurn ? { needs: arranged.needs, agent: filter.show === 'needs' ? [] : arranged.working } : null
   /* A module the record names by id only (a step's record): by its name where the Inbox has it. */
   const nameOfModule = (module: string): string =>
     [...read.items, ...read.elsewhere.flatMap((one) => one.items)].find((one) => one.module === module)?.by ?? read.muted.find((one) => one.id === module)?.name ?? nameFromId(module)
@@ -915,22 +916,16 @@ function List({
 
       {groups ? (
         TURN_GROUPS.map((turn) => {
-          const items = turn === 'needs' ? groups.needs : groups.agent
-          const steps = groups.steps[turn]
+          const items = groups[turn]
           /* Needs you is always drawn: that nothing does is the news. With an agent only with something in it. */
-          if (turn !== 'needs' && items.length + steps.length === 0) return null
+          if (turn !== 'needs' && items.length === 0) return null
           return (
             <section key={turn} aria-label={TURN_WORDS[turn].toLowerCase()} data-section={turn === 'needs' ? 'needs' : turn}>
-              <SectionHeading count={(turn === 'needs' ? countOf(items) : items.length) + steps.length} dismiss={dismissSection(items, TURN_WORDS[turn])}>
+              <SectionHeading count={turn === 'needs' ? countOf(items) : items.length} dismiss={dismissSection(items, TURN_WORDS[turn])}>
                 {TURN_WORDS[turn]}
               </SectionHeading>
-              {items.length + steps.length ? (
-                <ul>
-                  {folded(items)}
-                  {steps.map((step) => (
-                    <StepRow key={stepKey(step)} step={step} turn={turn} now={now} open={openRow === stepKey(step)} onToggle={(on) => onRow(on ? stepKey(step) : null)} />
-                  ))}
-                </ul>
+              {items.length ? (
+                <ul>{folded(items)}</ul>
               ) : (
                 <p className="text-muted-foreground px-2 py-1 text-xs" data-nothing-needs="">
                   {NOTHING_NEEDS_YOU}
@@ -994,8 +989,8 @@ function List({
         </section>
       ) : null}
 
-      {groups && turns && filter.show === 'all' ? (
-        <Today host={host} api={api} steps={turns} where={filter.where} rev={read.rev} now={now} mine={mine} nameOf={nameOfModule} openRow={openRow} onRow={onRow} />
+      {groups && filter.show === 'all' ? (
+        <Today host={host} api={api} where={filter.where} rev={read.rev} now={now} mine={mine} nameOf={nameOfModule} openRow={openRow} onRow={onRow} />
       ) : null}
 
       {filter.show === 'all' && (board.board || board.trouble) ? (
