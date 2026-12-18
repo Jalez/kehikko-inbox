@@ -67,6 +67,7 @@ import {
   stateSaid,
   stopWords,
   tallyOf,
+  waitsOnPerson,
   tallySaid,
   topOf,
   type Arranged,
@@ -863,7 +864,7 @@ function List({
   /* "Needs you only" is what emptied it: the same Inbox, shown whole, would have rows. */
   const space = host.context?.space ?? null
   const hiddenByFilter = nothing && filter.show === 'needs' && !isNothing(arrange(read, { ...filter, show: 'all' }, undefined, space))
-  const moreElsewhere = filter.where === 'here' && read.items.some((one) => !inSpace(one, space) && (filter.show === 'all' || one.state === 'attention'))
+  const moreElsewhere = filter.where === 'here' && read.items.some((one) => !inSpace(one, space) && (filter.show === 'all' || waitsOnPerson(one)))
 
   return (
     <>

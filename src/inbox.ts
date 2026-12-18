@@ -116,6 +116,14 @@ export function asksOf(item: Pick<InboxItem, 'module' | 'id' | 'question'> & { a
   return { text: item.question.text, count: 1, ...(item.question.answered !== null ? { answered: item.question.answered } : {}) }
 }
 
+/**
+ * Whether an item waits on the person: `attention`, and not a question already answered — by them, a space's
+ * conversation or a message (`asks.answered`), or the host's own one answered here (`question.answered`). An answered
+ * one waits on its conversation now: drawn with what is going on, never in Needs you, as the host counts it.
+ */
+export const waitsOnPerson = (item: Pick<InboxItem, 'module' | 'id' | 'state' | 'question'> & { asks?: InboxItem['asks'] }): boolean =>
+  item.state === 'attention' && asksOf(item)?.answered === undefined && !(item.question && answerable(item) && item.question.answered !== null)
+
 /** How many questions a conversation's row holds, in words. */
 export const questionsSaid = (count: number): string => (count === 1 ? '1 question' : `${count} questions`)
 
@@ -174,8 +182,9 @@ const perProject = (shown: readonly Shown[], order: (a: InboxItem, b: InboxItem)
 export function sectionsOf(shown: readonly Shown[]): Sections {
   const of = (state: InboxItem['state'], seen?: boolean) => shown.filter(({ item }) => item.state === state && (seen === undefined || item.seen === seen))
   return {
-    needs: of('attention').sort((a, b) => pressing(a.item, b.item) || mineFirst(a, b) || byKey(a.item, b.item) || (a.project?.id ?? 0) - (b.project?.id ?? 0)),
-    working: perProject(of('working'), byPressing),
+    needs: shown.filter(({ item }) => waitsOnPerson(item)).sort((a, b) => pressing(a.item, b.item) || mineFirst(a, b) || byKey(a.item, b.item) || (a.project?.id ?? 0) - (b.project?.id ?? 0)),
+    /* What an agent is on, and a question already answered: it waits on its conversation now. */
+    working: perProject(shown.filter(({ item }) => item.state === 'working' || (item.state === 'attention' && !waitsOnPerson(item))), byPressing),
     finished: perProject(of('done', false), newestFirst),
     seen: perProject(of('done', true), newestFirst),
   }
@@ -217,7 +226,7 @@ export interface Arranged extends Sections {
  * (`finishedLongAgo`).
  */
 export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filter: Filter, now?: number, space?: SpaceLike | null): Arranged {
-  const wanted = ({ item }: Shown) => filter.show === 'all' || item.state === 'attention'
+  const wanted = ({ item }: Shown) => filter.show === 'all' || waitsOnPerson(item)
   const aged = (item: InboxItem): InboxItem => (now !== undefined && finishedLongAgo(item, now) ? { ...item, seen: true } : item)
   const mine: Shown[] = read.items.map((item) => ({ item: aged(item) }))
   /* Another project's seen items are not listed: they would stand in an Earlier that is this project's. */
@@ -228,7 +237,7 @@ export function arrange(read: Pick<InboxReadResult, 'items' | 'elsewhere'>, filt
       .map((item) => ({ item, project: { id: project.id, name: project.name } })),
   )
   if (filter.where === 'everywhere') return { ...sectionsOf([...mine, ...theirs].filter(wanted)), project: [], elsewhere: 0 }
-  const elsewhere = theirs.filter(({ item }) => item.state === 'attention').length
+  const elsewhere = theirs.filter(({ item }) => waitsOnPerson(item)).length
   const items = mine.filter(wanted)
   if (filter.where === 'project') return { ...sectionsOf(items), project: [], elsewhere }
   /* Space: the open space and every space under it, at any depth — and nothing else, not the project's own. */
@@ -703,7 +712,7 @@ export interface Gone extends InboxKey {
 }
 
 /** What needs the person, in the list's own order: Needs you, then the project group's. */
-const needing = (arranged: Arranged): Shown[] => [...arranged.needs, ...arranged.project.filter(({ item }) => item.state === 'attention')]
+const needing = (arranged: Arranged): Shown[] => [...arranged.needs, ...arranged.project.filter(({ item }) => waitsOnPerson(item))]
 
 /**
  * What Next goes to: the first of what the list says needs the person or, pressed again, the one
