@@ -66,6 +66,20 @@
       },
       {
         "kind": "run",
+        "id": "write",
+        "label": "Write to…",
+        "agents": false,
+        "state": "idle",
+        "result": null,
+        "disabled": null,
+        "confirm": false,
+        "align": "end",
+        "optional": false,
+        "tooltip": "Send a separate message to a session in this project.",
+        "menu": false
+      },
+      {
+        "kind": "run",
         "id": "next",
         "label": "Go to next",
         "agents": false,
@@ -76,7 +90,8 @@
         "align": "end",
         "optional": false,
         "tooltip": "Goes to the next thing that needs you. Alt+Shift+N goes to the next from anywhere.",
-        "actsOn": "count"
+        "actsOn": "count",
+        "menu": false
       }
     ]
   },
@@ -114,6 +129,20 @@
       },
       {
         "kind": "run",
+        "id": "write",
+        "label": "Write to…",
+        "agents": false,
+        "state": "idle",
+        "result": null,
+        "disabled": null,
+        "confirm": false,
+        "align": "end",
+        "optional": false,
+        "tooltip": "Send a separate message to a session in this project.",
+        "menu": false
+      },
+      {
+        "kind": "run",
         "id": "next",
         "label": "Go to next",
         "agents": false,
@@ -124,7 +153,8 @@
         "align": "end",
         "optional": false,
         "tooltip": "Go to Errors in Portal: the next thing in the list that needs you. Alt+Shift+N goes to the next from anywhere.",
-        "actsOn": "count"
+        "actsOn": "count",
+        "menu": false
       }
     ]
   },
@@ -212,6 +242,20 @@
       },
       {
         "kind": "run",
+        "id": "write",
+        "label": "Write to…",
+        "agents": false,
+        "state": "idle",
+        "result": null,
+        "disabled": null,
+        "confirm": false,
+        "align": "end",
+        "optional": false,
+        "tooltip": "Send a separate message to a session in this project.",
+        "menu": false
+      },
+      {
+        "kind": "run",
         "id": "next",
         "label": "Go to next",
         "agents": false,
@@ -222,7 +266,8 @@
         "align": "end",
         "optional": false,
         "tooltip": "Goes to the next thing that needs you. Alt+Shift+N goes to the next from anywhere.",
-        "actsOn": "count"
+        "actsOn": "count",
+        "menu": false
       }
     ]
   }

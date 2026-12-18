@@ -72,10 +72,10 @@ export const stateSaid = (item: Pick<InboxItem, 'state' | 'says'> & { go?: Inbox
 /** The words on an item's go button: the host's `label`, else "Take me there". Text only. */
 export const goWords = (item: Pick<InboxItem, 'go'>): string | null => (item.go ? item.go.label || INBOX_GO_LABEL : null)
 
-/* ---- questions: the host's own are answered here; a module's in its conversation ---- */
+/* ---- questions: host actions and conversation replies ---- */
 
 /**
- * The host's own questions, the only ones answered from the Inbox: the list, exactly, and the item's
+ * The host's own questions: the list, exactly, and the item's
  * id — the host's `HOST_QUESTIONS` answered by `answer`, `adopt` and `keep`, kept level with it. A retired module's
  * Uninstall / Not now, a tracker item's adoption (its own bar), a proposed notice's Keep / Decline (its own
  * controls), an agent's proposal to clear items (Clear them / Keep them), a quiet worktree and the tidy offer, a
@@ -98,7 +98,7 @@ const HOST_ANSWERS: Readonly<Record<string, RegExp>> = {
 export const answerable = (item: Pick<InboxItem, 'module' | 'id' | 'question'>): boolean =>
   item.question !== undefined && Object.hasOwn(HOST_ANSWERS, item.module) && HOST_ANSWERS[item.module]!.test(item.id)
 
-/** What a module's question is in the Inbox: text, answered in its conversation. */
+/** The text and grouping of a module's question. */
 export interface Asks {
   text: string
   count: number
@@ -108,7 +108,7 @@ export interface Asks {
 
 /**
  * A module's question, as text (`asks`), or null. A host before 2.120.0 sends `question` on a module's
- * item too: that is text here as well — only the host's own are answered from the Inbox.
+ * item too: that legacy field never enables a module reply.
  */
 export function asksOf(item: Pick<InboxItem, 'module' | 'id' | 'question'> & { asks?: InboxItem['asks'] }): Asks | null {
   if (item.asks) return item.asks
@@ -559,7 +559,7 @@ export function goingOf(
    * <module>"), and its place line says its place is unknown (the host's words). One rule for every module.
    */
   if (!item.adoptable && item.module !== TRACKER_LIST && item.place?.space === undefined) return null
-  /* A module's question is answered in its conversation: Go to it takes the person there. */
+  /* Go to it still opens the conversation when a reply is offered. */
   if (item.id !== undefined && asksOf({ module: item.module, id: item.id, question: item.question, asks: item.asks }) !== null) {
     return { label: INBOX_GO_TO_LABEL, title: goToTitle(placeWords(placeOf(item, project, mine)) || item.where) }
   }
