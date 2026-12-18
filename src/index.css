@@ -124,3 +124,20 @@
     overflow-wrap: anywhere;
   }
 }
+
+[data-reading] [data-body],
+[data-small] [data-body] {
+  padding-inline: 0.375rem;
+}
+
+[data-reading] [data-reply] textarea,
+[data-small] [data-reply] textarea {
+  min-height: 3.5rem;
+}
+
+[data-question] [data-choice] {
+  height: auto;
+  min-height: 1.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

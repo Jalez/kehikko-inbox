@@ -21,8 +21,7 @@ export const PREFERRED_PORT = 7910
  *
  * The record is the HOST's: what modules report with `activity.set`, kept per project. This
  * module keeps nothing of its own. It reads that record (`inbox.read`, `inbox.log`) and, on the
- * person's press, acts on it for them (`inbox.act`, `inbox.answer` for the host's own questions only since
- * protocol 2.120.0, `inbox.open`, `inbox.use`) and the
+ * person's press, acts on it for them (`inbox.act`, `inbox.answer`, `inbox.say`, `inbox.open`, `inbox.use`) and the
  * project's notice board (`inbox.notices` and its acts, protocol 2.114.0) — all under `inbox:person` (protocol 2.79.0). `state:keep` is for the kept view: the header's
  * two switches and the scroll position, per container.
  */
@@ -69,7 +68,7 @@ export const MANIFEST: Manifest = manifestSchema.parse({
         title: 'Acting on it',
         points: [
           'Reading a row moves you nowhere and leaves it as it is. Its Go to button goes to where it happened and says where that is; a finished one is then seen, as with Mark as seen.',
-          'A question from an agent or a module is answered in its conversation: Go to it takes you there, to the question where its program allows. One conversation’s questions are one row, all readable inside. Kehikot’s own questions (uninstall a retired module, keep a notice) are still answered here.',
+          'Press a suggested answer or type your own and press Send. A sent reply closes that question. Use Go to it for questions that need the original program. Write to… in the footer sends a separate message to a session in this project.',
           'The X dismisses a row; it comes back only if it changes. An opened row can dismiss all its module has in the list. Undo stands at the top until the next one.',
           'Go to next in the footer goes to the next thing that needs you, and says where when you point at it. Alt+Shift+N goes to the next from anywhere.',
         ],

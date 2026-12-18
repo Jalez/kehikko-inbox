@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { defineSteps, runFeatures } from 'kehikot-module-protocol/testing/gherkin'
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createRef } from 'react'
@@ -41,7 +43,7 @@ function fakeHost(answers: Record<string, (params: Record<string, unknown>) => u
 
 const done = () => ({ outcome: 'done', changed: 1, why: '' })
 
-function show(read: InboxReadResult, extra: Record<string, (params: Record<string, unknown>) => unknown> = {}, props: { filter?: Filter; signal?: Signal | null; box?: { height: number }; presses?: Presses; host?: Partial<Host>; onFilter?: (filter: Filter) => void } = {}) {
+function show(read: InboxReadResult, extra: Record<string, (params: Record<string, unknown>) => unknown> = {}, props: { filter?: Filter; signal?: Signal | null; box?: { height: number; width?: number }; presses?: Presses; host?: Partial<Host>; onFilter?: (filter: Filter) => void } = {}) {
   const fake = fakeHost(
     {
       'inbox.read': () => read,
@@ -472,7 +474,7 @@ describe('reading in a small container', () => {
     fireEvent.click(await press())
     read = readOf({ rev: 2, items: [item({ id: 'u', label: 'more pressing', priority: 'urgent' }), item({ id: 'a', label: 'reading this' })] })
     await act(async () => shown.rerender({ kind: 'changed', next: null, n: 1 }))
-    expect((await press()).textContent).toContain('reading this')
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
     expect(bodyNow().getByText('reading this')).toBeTruthy()
     fireEvent.click(await press())
     expect((await press()).textContent).toContain('more pressing')
@@ -811,7 +813,7 @@ describe('one row an item', () => {
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'half a tho' } })
     await expand('second')
     expect(screen.queryByLabelText('Your answer')).toBeNull()
-    read = readOf({ rev: 2, items: [item({ id: 'first-now', label: 'urgent', priority: 'urgent' }), asking({ entered: 9_000 }), item({ id: 'b', label: 'second' })] })
+    read = readOf({ rev: 2, items: [item({ id: 'first-now', label: 'urgent', priority: 'urgent' }), asking(), item({ id: 'b', label: 'second' })] })
     view.rerender(at({ kind: 'changed', next: null, n: 1 }))
     await screen.findAllByText('urgent', { selector: '[data-label]' })
     view.rerender(at({ kind: 'changed', next: null, n: 1 }, 50))
@@ -872,4 +874,83 @@ describe('the container’s scope is what the Inbox shows (one rule, no Inbox ex
     await screen.findByText('in auth')
     expect(shown()).toEqual(labels)
   })
+})
+
+const replies = async () => {
+  const presses: Presses = { current: null }
+  const question = (entered: number) => item({ id: 'q', entered, label: 'Branch', asks: { text: 'Which branch?', count: 1, choices: ['Main'], answerHere: true } })
+  const other = item({ id: 'other', label: 'Another item' })
+  let read = readOf({ items: [question(2000), other] })
+  const view = show(read, {
+    'inbox.read': () => read,
+    'inbox.answer': params => {
+      if (params.answer) return { outcome: 'declined', why: 'Session unavailable' }
+      read = readOf({ rev: 2, items: [other] })
+      return { outcome: 'sent' }
+    },
+    'inbox.say': () => ({ outcome: 'sent' }),
+  }, { box: { width: 300, height: 500 }, presses, host: { answers: ['inbox.read', 'inbox.answer', 'inbox.say'] } })
+  return {
+    ...view, presses,
+    change: async (replace = false) => {
+      if (replace) read = readOf({ rev: 2, items: [question(3000), other] })
+      await act(async () => view.rerender({ kind: 'changed', next: null, n: 1 }))
+    },
+    end: async () => cleanup(),
+  }
+}
+const replyField = () => screen.getByLabelText('Your answer') as HTMLTextAreaElement
+const clickButton = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const typeInto = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
+
+runFeatures({
+  features: [{ file: 'replies.feature', text: readFileSync(import.meta.dir + '/../behaviour/replies.feature', 'utf8') }],
+  runner: { describe, test },
+  world: replies,
+  steps: defineSteps<Awaited<ReturnType<typeof replies>>>(step => {
+    step('I open a question in a narrow Inbox', () => expand('Branch'))
+    step('only this item, Back and both ways to reply are shown', () => {
+      expect(screen.queryByText('Another item')).toBeNull()
+      expect(screen.getByText('Back')).toBeTruthy()
+      expect(replyField().value).toBe('')
+      expect(screen.getByText('Main')).toBeTruthy()
+    })
+    step('I press the suggestion', () => clickButton('Main'))
+    step('the host receives the choice without a separate dismissal', ({ asked }) => {
+      expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', choice: 'Main' } }])
+    })
+    step('the closed question disappears', async world => {
+      await world.change()
+      expect(screen.queryByText('Which branch?')).toBeNull()
+      expect(screen.getByText('Another item')).toBeTruthy()
+    })
+    step('I type a reply and the host declines it', () => {
+      typeInto('Your answer', 'Use a new branch')
+      clickButton('Send')
+    })
+    step('I see the reason and my draft', async ({ asked }) => {
+      expect(await screen.findByText('Not sent: Session unavailable')).toBeTruthy()
+      expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', answer: 'Use a new branch' } }])
+      expect(replyField().value).toBe('Use a new branch')
+    })
+    step('I go back and reopen the question', async () => {
+      clickButton('Back')
+      await expand('Branch')
+    })
+    step('my words remain', () => expect(replyField().value).toBe('Use a new branch'))
+    step('a replacement arrives under the same key', world => world.change(true))
+    step('the answer field is empty', () => expect(replyField().value).toBe(''))
+    step('I write a separate message from the footer', ({ presses, footers }) => {
+      expect(footers.at(-1)?.find(one => one.id === 'write')).toMatchObject({ label: 'Write to…' })
+      act(() => presses.current?.write())
+      typeInto('Module ID', 'kehikot.codex')
+      typeInto('Session ID', 'example-session')
+      typeInto('Message', 'Check the tests')
+      clickButton('Send')
+    })
+    step('only that session receives the message and the question stays', async ({ asked }) => {
+      await screen.findByText('Which branch?')
+      expect(acts(asked)).toEqual([{ method: 'inbox.say', params: { to: { module: 'kehikot.codex', session: 'example-session' }, body: 'Check the tests' } }])
+    })
+  }),
 })

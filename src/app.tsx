@@ -8,6 +8,7 @@ import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ATTENTION, AfterLine, Body, Mark, Question, Quiet, Ring, Row, SectionDismiss, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
 import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/components/notices'
+import { Write } from '@/components/write'
 import { Today } from '@/components/turns'
 import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
@@ -91,7 +92,7 @@ export interface Signal {
 }
 
 /** What a press in the host's footer reaches in the screen. */
-export type Presses = MutableRefObject<{ next(): void } | null>
+export type Presses = MutableRefObject<{ next(): void; write(): void } | null>
 
 type After = (done: Promise<{ outcome: string; why: string }>, taken: string) => Promise<void>
 
@@ -105,6 +106,10 @@ export function App() {
 
   /* One handler for the header's switches (the person's, or the kept view putting them back) and the footer's Next. */
   const onPress = ({ item, value }: { item: string; value?: PressValue }) => {
+    if (item === 'write') {
+      presses.current?.write()
+      return
+    }
     if (item === 'next') {
       presses.current?.next()
       return
@@ -119,7 +124,7 @@ export function App() {
   const host = useKehikot({ onPress, onInbox })
   const api = useMemo(() => inboxApi(host.request), [host.request])
 
-  return <Screen host={host} api={api} filter={filter} onFilter={setFilter} signal={signal} presses={presses} />
+  return <Screen key={host.projectPath} host={host} api={api} filter={filter} onFilter={setFilter} signal={signal} presses={presses} />
 }
 
 const PAGE = 20
@@ -142,15 +147,16 @@ export function Screen({
   presses?: Presses
   now?: () => number
   /** The page's height, when a test says it; else measured. */
-  box?: { height: number }
+  box?: { height: number; width?: number }
 }) {
   /* Where its items are from is the container's scope (`whereOf`), as for every module; with no host to say one, what was kept. */
   const scope = host.context?.scope
   const filter = useMemo<Filter>(() => (scope === undefined ? kept : { ...kept, where: whereOf(scope) }), [kept, scope])
   const space = host.context?.space ?? null
   const root = useRef<HTMLDivElement>(null)
-  const measured = useHeight(root)
-  const height = given?.height ?? measured
+  const measured = useBox(root)
+  const height = given?.height ?? measured?.height ?? null
+  const narrow = (given?.width ?? measured?.width ?? Infinity) < 420
   const small = height !== null && height < SMALL_BELOW
 
   const server = useServerStanding()
@@ -277,13 +283,15 @@ export function Screen({
   )
 
   /* Next in the footer, the host's or the page's: the next thing the list says needs the person. */
+  const canWrite = host.answers?.includes('inbox.say') === true
+  const [writing, setWriting] = useState(false)
   const goNext = useCallback(() => {
     const { next: up } = listNow.current
     if (up) goTo(up)
   }, [goTo])
   useEffect(() => {
     if (!presses) return
-    presses.current = { next: goNext }
+    presses.current = { next: goNext, write: () => setWriting(true) }
     return () => {
       presses.current = null
     }
@@ -311,7 +319,7 @@ export function Screen({
   useEffect(() => {
     if (highlight) setOpenRow(highlight)
   }, [highlight])
-  const drafts = useRef(new Map<string, string>())
+  const drafts = useMemo(() => new Map<string, string>(), [host.projectPath])
 
   /* The header: the filter, declared again whenever it changes; nothing on a host that cannot answer. */
   const { header } = host
@@ -320,7 +328,7 @@ export function Screen({
 
   /* The footer the host draws: the count and Next beside it. */
   const drawsFooter = hosted && host.drawsFooter === true
-  const footerSaid = drawsFooter && !cover ? JSON.stringify(footerItems({ tally, next: nextSaid, trouble, where: filter.where, tooOld })) : null
+  const footerSaid = drawsFooter && !cover ? JSON.stringify(footerItems({ canWrite, tally, next: nextSaid, trouble, where: filter.where, tooOld })) : null
   const { footer } = host
   useEffect(() => {
     if (footerSaid) footer?.(JSON.parse(footerSaid))
@@ -344,8 +352,13 @@ export function Screen({
             {OLD_HOST}
           </Cover>
         </div>
+      ) : writing && canWrite ? (
+        <Write api={api} overlaps={board.board?.overlaps ?? []} close={sent => {
+          setWriting(false)
+          if (sent) setSaid('Message sent.')
+        }} />
       ) : small ? (
-        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} api={api} drafts={drafts.current} mine={mine} board={board} names={names} notices={notices} onOpen={open} after={after} />
+        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} api={api} drafts={drafts} mine={mine} board={board} names={names} notices={notices} onOpen={open} after={after} />
       ) : (
         <>
           <main data-kehikot-scroll className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-1">
@@ -360,12 +373,13 @@ export function Screen({
               </p>
             ) : null}
             {read && arranged ? (
-              <List host={host} byTurn={byTurn} read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts.current} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
+              <List narrow={narrow} host={host} byTurn={byTurn} read={read} arranged={arranged} filter={filter} onFilter={onFilter} api={api} now={now} highlight={highlight} openRow={openRow} onRow={setOpenRow} drafts={drafts} mine={mine} board={board} names={names} onOpen={open} after={after} setSaid={setSaid} />
             ) : null}
           </main>
           {!drawsFooter && tally ? (
             <footer className="flex shrink-0 items-center gap-2 border-t px-2 py-1 text-xs" data-own-footer="">
               <span className={cn('min-w-0 flex-1 truncate', tally.needs ? ATTENTION : 'text-muted-foreground')}>{tallySaid(tally)}</span>
+              {canWrite && <Button size="sm" variant="ghost" onClick={() => setWriting(true)}>Write to…</Button>}
               <Button
                 size="sm"
                 variant="outline"
@@ -454,10 +468,11 @@ function Small({
   return (
     <main data-kehikot-scroll className="min-h-0 flex-1 overflow-y-auto">
       <div ref={line} className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs" data-small-line="" title={said ?? undefined}>
+        {open ? <Button size="sm" variant="ghost" onClick={() => setReading(null)}>Back</Button> : <>
         <span className={cn('min-w-0 tabular-nums', top ? 'max-w-[45%] shrink-0 truncate' : 'truncate', tally.needs ? ATTENTION : 'text-muted-foreground')} title={tallySaid(tally)} data-small-count="">
           {tallySaid(tally)}
         </span>
-        {notices ? <NoticeCount count={notices} /> : null}
+        {notices ? <NoticeCount count={notices} /> : null}</>}
         {top ? (
           <span className="flex min-w-0 flex-1 items-center gap-1.5" data-key={key} data-highlighted={highlight === key ? '' : undefined}>
             <button
@@ -544,12 +559,12 @@ const dismissActs = ({ item, project }: Shown, dismiss: Dismiss): RowAct[] =>
       ]
     : []
 
-/**
- * What an item asks, in its body: the host's own question with its controls (`answerable`); a module's
- * as text only, answered in its conversation (Go to it is the row's button); otherwise nothing.
- */
+function canReply(item: InboxItem) {
+  return item.asks?.answerHere === true && item.asks.answered === undefined
+}
+
 function QuestionOf({ shown, api, drafts }: { shown: Shown; api: InboxApi; drafts: Map<string, string> }) {
-  if (answerable(shown.item)) return <AskedOf shown={shown} api={api} drafts={drafts} />
+  if (answerable(shown.item) || canReply(shown.item)) return <AskedOf shown={shown} api={api} drafts={drafts} />
   const asks = asksOf(shown.item)
   return asks ? <AsksText asks={[asks]} /> : null
 }
@@ -577,13 +592,14 @@ function AsksText({ asks }: { asks: readonly Asks[] }) {
   )
 }
 
-/** The host's own question, with what was typed under it and not sent. */
+/** Only the host can enable a reply. A replacement question gets a fresh editor. */
 function AskedOf({ shown: { item, project }, api, drafts }: { shown: Shown; api: InboxApi; drafts: Map<string, string> }) {
-  const draft = draftKey(item)
+  const question = answerable(item) ? item.question! : { text: item.asks!.text, choices: item.asks!.choices ?? [], answered: null }
+  const draft = JSON.stringify([project?.id, item.entered, draftKey(item), question, item.asks?.thread])
   return (
     <Question
       key={draft}
-      question={item.question!}
+      question={question}
       draft={drafts.get(draft) ?? ''}
       onDraft={(text) => (text ? drafts.set(draft, text) : drafts.delete(draft))}
       onAnswer={(said) =>
@@ -603,6 +619,7 @@ const timeOf = (now: number, at: number) => ({ short: shortTime(now, at), exact:
 const bySaid = ({ item, project }: Shown) => [project?.name, item.by, stateSaid(item)].filter(Boolean).join(' · ')
 
 function List({
+  narrow,
   host,
   byTurn,
   read,
@@ -623,6 +640,7 @@ function List({
   setSaid,
 }: {
   host: Host
+  narrow: boolean
   /** Whether now is drawn in groups by whose turn, with Today under them; else the list as it was. */
   byTurn: boolean
   read: InboxReadResult
@@ -730,7 +748,7 @@ function List({
         highlighted={highlight === key}
         open={openRow === key}
         onToggle={(on) => onRow(on ? key : null)}
-        asks={answerable(item) && item.question!.answered === null}
+        asks={canReply(item) || (answerable(item) && item.question!.answered === null)}
         {...(go ? { go } : {})}
         acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, dismiss)]}
       >
@@ -778,7 +796,9 @@ function List({
             : []),
         ]}
       >
-        <AsksText asks={members.map((one) => asksOf(one.item)).filter((one): one is Asks => one !== null)} />
+        {members.some(one => canReply(one.item))
+          ? members.map(one => <QuestionOf key={keyOf(one.item, one.project?.id)} shown={one} api={api} drafts={drafts} />)
+          : <AsksText asks={members.map((one) => asksOf(one.item)).filter((one): one is Asks => one !== null)} />}
       </Row>
     )
   }
@@ -865,6 +885,20 @@ function List({
   const space = host.context?.space ?? null
   const hiddenByFilter = nothing && filter.show === 'needs' && !isNothing(arrange(read, { ...filter, show: 'all' }, undefined, space))
   const moreElsewhere = filter.where === 'here' && read.items.some((one) => !inSpace(one, space) && (filter.show === 'all' || waitsOnPerson(one)))
+
+  if (narrow && openRow) {
+    for (const section of [arranged.needs, arranged.working, arranged.project, finishedRows]) {
+      const thread = fold(section).find(group => group.thread && group.key === openRow)
+      const single = section.find(one => keyOf(one.item, one.project?.id) === openRow)
+      const selected = thread ? threadRow(thread) : single ? row(single) : null
+      if (selected) return (
+        <div data-reading="">
+          <Button size="sm" variant="ghost" onClick={() => onRow(null)}>Back</Button>
+          <ul>{selected}</ul>
+        </div>
+      )
+    }
+  }
 
   return (
     <>
@@ -1206,18 +1240,18 @@ function Earlier({
 }
 
 /** The page's own height, as the person resizes the container. Null until measured. */
-function useHeight(element: React.RefObject<HTMLElement | null>): number | null {
-  const [height, setHeight] = useState<number | null>(null)
+function useBox(element: React.RefObject<HTMLElement | null>) {
+  const [box, setBox] = useState<{ height: number; width: number } | null>(null)
   useLayoutEffect(() => {
     const at = element.current
     if (!at || typeof ResizeObserver === 'undefined') return
     const watch = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect
       if (!rect || (rect.width === 0 && rect.height === 0)) return
-      setHeight(Math.round(rect.height))
+      setBox({ height: Math.round(rect.height), width: rect.width })
     })
     watch.observe(at)
     return () => watch.disconnect()
   }, [element])
-  return height
+  return box
 }

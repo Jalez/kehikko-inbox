@@ -17,6 +17,7 @@ export interface FooterState {
   /** How far the list reaches: what "nothing needs you" is said about. All projects by default. */
   where?: Where
   tooOld?: boolean
+  canWrite?: boolean
 }
 
 /** Next says that it goes; its tooltip, where. */
@@ -26,7 +27,7 @@ export const nextTitle = (next: string | null): string =>
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 
-export function footerItems({ tally, next, trouble, where = 'everywhere', tooOld = false }: FooterState): FooterItem[] {
+export function footerItems({ tally, next, trouble, where = 'everywhere', tooOld = false, canWrite = false }: FooterState): FooterItem[] {
   if (tooOld) return footerItemsSchema.parse([{ kind: 'text', id: 'count', text: 'Your Inbox is in Kehikot’s bar', tooltip: OLD_HOST }])
   const items: unknown[] = []
   if (trouble) items.push({ kind: 'text', id: 'trouble', text: cut(trouble, 120), level: 'critical', tooltip: cut(trouble, 400) })
@@ -36,6 +37,7 @@ export function footerItems({ tally, next, trouble, where = 'everywhere', tooOld
   }
   const said = tallySaid(tally)
   items.push({ kind: 'text', id: 'count', text: cut(said, 120), level: tally.needs ? 'warn' : 'normal', tooltip: cut(`${said}.`, 400) })
+  if (canWrite) items.push({ kind: 'run', id: 'write', label: 'Write to…', align: 'end', tooltip: 'Send a separate message to a session in this project.' })
   items.push({
     kind: 'run',
     id: 'next',

@@ -476,11 +476,12 @@ export function Question({
           >
             <Textarea
               rows={1}
+              disabled={sending}
               value={text}
               maxLength={LIMITS.MESSAGE_BODY}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault()
                   submit()
                 }
