@@ -44,7 +44,7 @@ export function Write({ api, overlaps, close }: { api: InboxApi; overlaps: Inbox
         </label>
       )}
       <label>Module ID
-        <input autoFocus className="block w-full rounded border p-1" placeholder="kehikot.codex" value={module} disabled={sending} onChange={event => setModule(event.target.value)} />
+        <input autoFocus className="block w-full rounded border p-1" placeholder="Enter the recipient’s module ID" value={module} disabled={sending} onChange={event => setModule(event.target.value)} />
       </label>
       <label>Session ID
         <input className="block w-full rounded border p-1" value={session} disabled={sending} onChange={event => setSession(event.target.value)} />
