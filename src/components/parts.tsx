@@ -402,11 +402,13 @@ export type Answered = { ok: true } | { ok: false; why: string }
  * press, which is what a host holds an answer to.
  */
 export function Question({
+  conversation = false,
   question,
   draft = '',
   onDraft = () => {},
   onAnswer,
 }: {
+  conversation?: boolean
   question: NonNullable<InboxItem['question']>
   /** What was typed here before and not sent: kept by the page while this is closed, read again or moved. */
   draft?: string
@@ -437,7 +439,7 @@ export function Question({
   }
 
   return (
-    <div data-question="" className="flex min-w-0 flex-col gap-1">
+    <div data-conversation-reply={conversation ? '' : undefined} data-question="" className="flex min-w-0 flex-col gap-1">
       <p data-question-text="" className="max-h-48 overflow-y-auto text-xs leading-snug break-words whitespace-pre-wrap">
         {question.text}
       </p>
@@ -456,11 +458,13 @@ export function Question({
                   size="sm"
                   variant="outline"
                   title={choice}
+                  aria-keyshortcuts={conversation && at < 9 ? String(at + 1) : undefined}
                   data-choice=""
                   disabled={sending}
                   className="data-[lit]:ring-primary block h-6 max-w-full min-w-0 shrink truncate px-2 text-left text-[11px] data-[lit]:ring-2"
                   onClick={() => send({ choice })}
                 >
+                  {conversation && at < 9 && <kbd aria-hidden="true" className="mr-1 opacity-70">{at + 1}</kbd>}
                   {choice}
                 </Button>
               ))}

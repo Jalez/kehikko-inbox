@@ -25,6 +25,8 @@ draws it on a kehikko instead, under the capability `inbox:person`:
   so the page calls them straight from click handlers, never from an effect or a timer. A
   `declined` outcome carries the host's sentence, which the page shows.
 - With protocol 2.208.0, `asks.answerHere` enables choices and free text for that question inside its conversation row.
+  Outside the editor, press 1–9 for a numbered choice. For multiple questions, focus a choice in the intended question first.
+  Enter sends typed text, Shift+Enter adds a line, and Esc returns to the list with your draft saved.
   The host sends and dismisses on a successful `inbox.answer`. Other module questions stay read-only, including permission prompts.
   **Write to…** sends a separate message through `inbox.say` in the open project. Enter the module and session IDs
   or choose a session sharing work when the notice board lists one.

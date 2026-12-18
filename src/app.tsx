@@ -8,6 +8,7 @@ import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ATTENTION, AfterLine, Body, Mark, Question, Quiet, Ring, Row, SectionDismiss, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
 import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/components/notices'
+import { useReplyKeys } from '@/reply-keys'
 import { Write } from '@/components/write'
 import { Today } from '@/components/turns'
 import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
@@ -443,6 +444,7 @@ function Small({
   const held = reading && arranged ? ([...arranged.needs, ...arranged.working, ...arranged.finished, ...arranged.project].find((one) => keyOf(one.item, one.project?.id) === reading) ?? null) : null
   const top = held ?? first
   const open = held !== null
+  useReplyKeys(open, () => setReading(null))
   useReveal(line, open)
   if (!read || !arranged) {
     return trouble ? (
@@ -599,6 +601,7 @@ function AskedOf({ shown: { item, project }, api, drafts }: { shown: Shown; api:
   return (
     <Question
       key={draft}
+      conversation={canReply(item)}
       question={question}
       draft={drafts.get(draft) ?? ''}
       onDraft={(text) => (text ? drafts.set(draft, text) : drafts.delete(draft))}
@@ -692,6 +695,7 @@ function List({
     const timer = setInterval(() => setNow(clock()), 30_000)
     return () => clearInterval(timer)
   }, [clock])
+  useReplyKeys(openRow !== null, () => onRow(null))
   /* The highlighted row is scrolled to, once it is drawn and open. */
   useEffect(() => {
     if (!highlight) return

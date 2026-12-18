@@ -892,6 +892,15 @@ const replies = async () => {
   }, { box: { width: 300, height: 500 }, presses, host: { answers: ['inbox.read', 'inbox.answer', 'inbox.say'] } })
   return {
     ...view, presses,
+    group: async () => {
+      const pair = ['First', 'Second'].map((label, index) => item({
+        id: label, label, entered: 1000 + index,
+        asks: { text: label, count: 2, thread: 'group', answerHere: true, choices: ['Yes', 'No'] },
+      }))
+      read = readOf({ rev: 2, items: pair })
+      await act(async () => view.rerender({ kind: 'changed', next: null, n: 1 }))
+      fireEvent.click(await screen.findByText('2 questions: Second'))
+    },
     change: async (replace = false) => {
       if (replace) read = readOf({ rev: 2, items: [question(3000), other] })
       await act(async () => view.rerender({ kind: 'changed', next: null, n: 1 }))
@@ -914,6 +923,41 @@ runFeatures({
       expect(screen.getByText('Back')).toBeTruthy()
       expect(replyField().value).toBe('')
       expect(screen.getByText('Main')).toBeTruthy()
+    })
+    step('I press 1 outside the editor', () => fireEvent.keyDown(document.body, { key: '1' }))
+    step('I type digits and press Escape', () => {
+      expect(fireEvent.keyDown(replyField(), { key: '1' })).toBe(true)
+      typeInto('Your answer', '123')
+      fireEvent.keyDown(replyField(), { key: 'Escape' })
+    })
+    step('the list returns without sending anything', ({ asked }) => {
+      expect(screen.getByText('Another item')).toBeTruthy()
+      expect(acts(asked)).toEqual([])
+    })
+    step('the digits are still in my draft', () => expect(replyField().value).toBe('123'))
+    step('I press Enter in the editor', () => fireEvent.keyDown(replyField(), { key: 'Enter' }))
+    step('the digits are sent as text', ({ asked }) => {
+      expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'q', answer: '123' } }])
+    })
+    step('I compose text and use modified or repeated digits', () => {
+      typeInto('Your answer', 'draft')
+      fireEvent.keyDown(replyField(), { key: 'Enter', isComposing: true })
+      fireEvent.keyDown(replyField(), { key: 'Escape', isComposing: true })
+      for (const flags of [{ isComposing: true }, { ctrlKey: true }, { repeat: true }, { altKey: true }, { shiftKey: true }, { metaKey: true }]) {
+        fireEvent.keyDown(document.body, { key: '1', ...flags })
+      }
+      fireEvent.keyDown(document.body, { key: '9' })
+    })
+    step('no answer is sent and the question stays open', ({ asked }) => {
+      expect(screen.getAllByLabelText('Your answer').length).toBeGreaterThan(0)
+      expect(acts(asked)).toEqual([])
+    })
+    step('I open two questions in one conversation', world => world.group())
+    step('I press 2 on the second question', () => {
+      fireEvent.keyDown(screen.getAllByRole('button', { name: 'Yes' })[1]!, { key: '2' })
+    })
+    step('only its second choice goes to the host', ({ asked }) => {
+      expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: 'kehikot.claude', id: 'Second', choice: 'No' } }])
     })
     step('I press the suggestion', () => clickButton('Main'))
     step('the host receives the choice without a separate dismissal', ({ asked }) => {
