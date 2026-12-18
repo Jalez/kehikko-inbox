@@ -150,8 +150,8 @@ export interface RowProps {
   go?: RowGo
   /** Finished and not seen yet, which opening it does not change. */
   unseen?: boolean
-  /** An unanswered question: "Answer" on the row opens the body. */
-  asks?: boolean
+  /** Keep the editor discoverable even when secondary actions no longer fit. */
+  compose?: 'Answer' | 'Write'
   /** The question below is this very message: the body says it once. */
   asksLabel?: boolean
   children?: React.ReactNode
@@ -211,13 +211,13 @@ function PlaceOf({ place: { project, above, leaf, kehikko }, tight = false }: { 
  * Left) closes it: no press on a row goes anywhere. What gives way to the message, and in which order,
  * is `fit.ts`.
  */
-export function Row({ rowKey, mark, by, icon, state, needs, label, detail, place, at, tip, urgent, quiet, quietShort = QUIET_SHORT, heard, count, open, onToggle, highlighted, dim, pressTitle, acts = [], go, unseen, asks, asksLabel, children }: RowProps) {
+export function Row({ rowKey, mark, by, icon, state, needs, label, detail, place, at, tip, urgent, quiet, quietShort = QUIET_SHORT, heard, count, open, onToggle, highlighted, dim, pressTitle, acts = [], go, unseen, compose, asksLabel, children }: RowProps) {
   const body = useId()
   const where = placeWords(place)
   /* What it waits for, on the line of one that needs the person; a question's line is its own words already. */
   const why = needs && !asksLabel ? detail : undefined
   const line = useRef<HTMLDivElement>(null)
-  useFit(line, JSON.stringify([where, by, label, urgent, quiet, count, asks && !open, go?.offered && go.label, at.short, at.long]))
+  useFit(line, JSON.stringify([where, by, label, urgent, quiet, count, compose && !open, go?.offered && go.label, at.short, at.long]))
   const folds = count !== undefined && count > 1
   const icons = acts.filter((one) => one.icon !== undefined)
   useReveal(line, open && !folds)
@@ -294,9 +294,9 @@ export function Row({ rowKey, mark, by, icon, state, needs, label, detail, place
             {go.label}
           </Button>
         ) : null}
-        {asks && !open ? (
-          <Button type="button" size="sm" variant="outline" data-answer="" aria-label={`Answer ${label}`} onClick={() => onToggle(true)} className="inline-flex h-5 shrink-0 px-1.5 text-[11px] group-data-[drop~=press]/line:hidden">
-            Answer
+        {compose && !open ? (
+          <Button type="button" size="sm" variant="outline" data-answer="" aria-label={`${compose} ${label}`} onClick={() => onToggle(true)} className="inline-flex h-5 shrink-0 px-1.5 text-[11px]">
+            {compose}
           </Button>
         ) : null}
         <time dateTime={at.iso} title={at.title ?? at.exact} className="text-muted-foreground/80 shrink-0 text-[11px] whitespace-nowrap tabular-nums">
@@ -396,60 +396,63 @@ export type Said = { choice: string } | { answer: string }
 /** What an answer came to: sent, or not and why. */
 export type Answered = { ok: true } | { ok: false; why: string }
 
-/**
- * The question an item asks, drawn whole under its row: the text, its choices as buttons and a
- * reply field; once answered, "Answered: …" and no controls. `onAnswer` is called straight from the
- * press, which is what a host holds an answer to.
- */
-export function Question({
-  conversation = false,
-  question,
-  draft = '',
-  onDraft = () => {},
-  onAnswer,
-}: {
-  conversation?: boolean
-  question: NonNullable<InboxItem['question']>
-  /** What was typed here before and not sent: kept by the page while this is closed, read again or moved. */
-  draft?: string
-  onDraft?: (text: string) => void
-  onAnswer(said: Said): Promise<Answered>
-}) {
+/** Separate messages never carry a choice or close a question. */
+type EditorProps = {
+  draft: string
+  onDraft(text: string): void
+} & (
+  | { conversation: boolean; question: NonNullable<InboxItem['question']>; onAnswer(said: Said): Promise<Answered> }
+  | { recipient: string; onWrite(text: string): Promise<Answered> }
+)
+
+export function ItemEditor(props: EditorProps) {
+  const { draft, onDraft } = props
+  const question = 'question' in props ? props.question : null
+  const recipient = 'recipient' in props ? props.recipient : null
+  const conversation = 'conversation' in props && props.conversation
+  const [sent, setSent] = useState(false)
   const [text, setTyped] = useState(draft)
   const setText = (next: string) => {
+    setSent(false)
     setTyped(next)
     onDraft(next)
   }
   const [sending, setSending] = useState(false)
   const [why, setWhy] = useState<string | null>(null)
 
-  const send = (said: Said) => {
+  const send = (deliver: () => Promise<Answered>) => {
     if (sending) return
     setSending(true)
     setWhy(null)
-    void onAnswer(said).then((got) => {
+    void deliver().then((got) => {
       setSending(false)
-      if (got.ok) setText('')
-      else setWhy(got.why)
+      if (got.ok) {
+        setText('')
+        setSent(true)
+      } else setWhy(got.why)
     })
   }
   const submit = () => {
     const said = text.trim()
-    if (said) send({ answer: said })
+    if (said) send(() => 'onWrite' in props ? props.onWrite(said) : props.onAnswer({ answer: said }))
   }
 
   return (
     <div data-conversation-reply={conversation ? '' : undefined} data-question="" className="flex min-w-0 flex-col gap-1">
-      <p data-question-text="" className="max-h-48 overflow-y-auto text-xs leading-snug break-words whitespace-pre-wrap">
-        {question.text}
-      </p>
-      {question.answered !== null ? (
+      {question ? (
+        <p data-question-text="" className="max-h-48 overflow-y-auto text-xs leading-snug break-words whitespace-pre-wrap">
+          {question.text}
+        </p>
+      ) : (
+        <p className="text-xs font-medium">Write to {recipient} · Questions stay open</p>
+      )}
+      {question && question.answered !== null ? (
         <p data-answered="" className="text-muted-foreground text-xs break-words whitespace-pre-wrap">
           Answered: {question.answered}
         </p>
       ) : (
         <>
-          {question.choices.length ? (
+          {'onAnswer' in props && question?.choices.length ? (
             <span role="group" aria-label="choices" className="flex max-w-full min-w-0 flex-wrap gap-1">
               {question.choices.map((choice, at) => (
                 <Button
@@ -462,7 +465,7 @@ export function Question({
                   data-choice=""
                   disabled={sending}
                   className="data-[lit]:ring-primary block h-6 max-w-full min-w-0 shrink truncate px-2 text-left text-[11px] data-[lit]:ring-2"
-                  onClick={() => send({ choice })}
+                  onClick={() => send(() => props.onAnswer({ choice }))}
                 >
                   {conversation && at < 9 && <kbd aria-hidden="true" className="mr-1 opacity-70">{at + 1}</kbd>}
                   {choice}
@@ -470,6 +473,7 @@ export function Question({
               ))}
             </span>
           ) : null}
+          {!recipient && <span className="text-xs font-medium">Type your answer</span>}
           <form
             className="flex min-w-0 items-end gap-1"
             data-reply=""
@@ -490,14 +494,15 @@ export function Question({
                   submit()
                 }
               }}
-              placeholder="Reply…"
-              aria-label="Your answer"
-              className="min-h-6 flex-1 resize-none rounded-sm px-1.5 py-0.5 text-xs md:text-xs"
+              placeholder={recipient ? "Write a message…" : "Reply…"}
+              aria-label={recipient ? `Message to ${recipient}` : "Your answer"}
+              className="min-h-12 min-w-0 flex-1 resize-y rounded-sm px-1.5 py-0.5 text-xs md:text-xs"
             />
             <Button type="submit" size="sm" className="h-6 shrink-0 px-2 text-[11px]" disabled={sending || !text.trim()}>
               Send
             </Button>
           </form>
+          {recipient && sent && <p role="status">Message sent.</p>}
           {why !== null ? (
             <p role="alert" data-answer-why="" className="text-xs break-words">
               Not sent: {why}

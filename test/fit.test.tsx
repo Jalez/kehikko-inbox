@@ -71,7 +71,7 @@ describe('what a line leaves out', () => {
 
 test('each thing that goes is drawn so on the row, and said elsewhere', () => {
   const props: RowProps = {
-    rowKey: 'k', mark: <Mark state="attention" urgent />, by: 'Claude', state: 'needs you', label: 'Which?', urgent: true, quiet: 'last heard 14:05, not running', asks: true, open: false, onToggle() {}, go: { label: 'Go', title: 'Go', offered: true, run() {} },
+    rowKey: 'k', mark: <Mark state="attention" urgent />, by: 'Claude', state: 'needs you', label: 'Which?', urgent: true, quiet: 'last heard 14:05, not running', compose: 'Answer', open: false, onToggle() {}, go: { label: 'Go', title: 'Go', offered: true, run() {} },
     place: { project: '', above: ['Auth'], leaf: 'Errors', kehikko: 'Wide' }, at: { short: 'now', exact: 'x', iso: '' },
   }
   const { container } = render(<ul><Row {...props} /></ul>)
@@ -87,7 +87,8 @@ test('each thing that goes is drawn so on the row, and said elsewhere', () => {
   /* Its mark and its name go at no width. */
   expect(of('[data-quiet]').filter((one) => one.includes('drop'))).toEqual([])
   expect(container.querySelector('[data-quiet]')!.getAttribute('aria-label')).toBe('last heard 14:05, not running')
-  for (const press of ['[data-answer]', '[data-go]']) expect(of(press)).toContain('group-data-[drop~=press]/line:hidden')
+  expect(of('[data-answer]')).not.toContain('group-data-[drop~=press]/line:hidden')
+  expect(of('[data-go]')).toContain('group-data-[drop~=press]/line:hidden')
   expect(container.querySelector('[data-mark]')!.getAttribute('aria-label')).toBe('needs you, urgent')
   expect(container.querySelector('[data-line] button')!.getAttribute('title')).toContain('urgent')
 })

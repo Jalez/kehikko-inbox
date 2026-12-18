@@ -876,11 +876,12 @@ describe('the container’s scope is what the Inbox shows (one rule, no Inbox ex
   })
 })
 
+const target = { module: 'kehikot.claude', session: 'source' }
 const replies = async () => {
   const presses: Presses = { current: null }
   const question = (entered: number) => item({ id: 'q', entered, label: 'Branch', asks: { text: 'Which branch?', count: 1, choices: ['Main'], answerHere: true } })
   const other = item({ id: 'other', label: 'Another item' })
-  let read = readOf({ items: [question(2000), other] })
+  let read = { ...readOf(), items: [question(2000), { ...other, writeTo: target }] }
   const view = show(read, {
     'inbox.read': () => read,
     'inbox.answer': params => {
@@ -917,6 +918,18 @@ runFeatures({
   runner: { describe, test },
   world: replies,
   steps: defineSteps<Awaited<ReturnType<typeof replies>>>(step => {
+    step('I press Write on an item without a question', async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Write Another item' }))
+    })
+    step('I type a message and press Enter', () => {
+      typeInto('Message to Claude', 'Please check')
+      fireEvent.keyDown(screen.getByLabelText('Message to Claude'), { key: 'Enter' })
+    })
+    step('the item stays open and only its conversation receives the message', async ({ asked }) => {
+      await screen.findByText('Message sent.')
+      expect(screen.getByLabelText('Message to Claude')).toBeTruthy()
+      expect(acts(asked)).toEqual([{ method: 'inbox.say', params: { to: target, body: 'Please check' } }])
+    })
     step('I open a question in a narrow Inbox', () => expand('Branch'))
     step('only this item, Back and both ways to reply are shown', () => {
       expect(screen.queryByText('Another item')).toBeNull()
@@ -997,4 +1010,94 @@ runFeatures({
       expect(acts(asked)).toEqual([{ method: 'inbox.say', params: { to: { module: 'kehikot.codex', session: 'example-session' }, body: 'Check the tests' } }])
     })
   }),
+})
+
+describe('writing from an item', () => {
+  const host = { answers: ['inbox.read', 'inbox.say', 'inbox.answer'] }
+  const field = () => screen.getByLabelText('Message to Claude') as HTMLTextAreaElement
+  const row = { ...item({ id: 'same', label: 'Here' }), writeTo: target }
+
+  test('another agent’s request stays open, with drafts and delivery scoped by project', async () => {
+    const remote = { ...row, label: 'There', asks: { text: 'Ask the other agent', count: 1, choices: ['Approve'], thread: 'opaque' } }
+    const { asked } = show({ ...readOf(), items: [row], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [remote] }] },
+      { 'inbox.say': () => ({ outcome: 'declined', why: 'Session unavailable' }) }, { host })
+    fireEvent.click(await screen.findByRole('button', { name: 'Write Here' }))
+    typeInto('Message to Claude', 'Local')
+    clickButton('Write There')
+    expect(field().value).toBe('')
+    expect(screen.queryByText('Approve')).toBeNull()
+    typeInto('Message to Claude', 'Remote')
+    fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true })
+    expect(acts(asked)).toEqual([])
+    clickButton('Send')
+    await screen.findByRole('alert')
+    expect(field().value).toBe('Remote')
+    expect(acts(asked)).toEqual([{ method: 'inbox.say', params: { to: target, body: 'Remote', project: 7 } }])
+    clickButton('Write Here')
+    expect(field().value).toBe('Local')
+  })
+
+  test('a new recipient never inherits the previous draft', async () => {
+    let source = row
+    const view = show(readOf(), { 'inbox.read': () => ({ ...readOf({ rev: source === row ? 1 : 2 }), items: [source] }) }, { host })
+    await expand('Here')
+    typeInto('Message to Claude', 'Private')
+    source = { ...row, writeTo: { ...target, session: 'next' } }
+    await act(async () => view.rerender({ kind: 'changed', next: null, n: 1 }))
+    await waitFor(() => expect(field().value).toBe(''))
+  })
+
+  for (const [name, writeTo] of Object.entries({ missing: undefined, invalid: { module: 'bad module', session: 'x' }, empty: { ...target, session: ' ' } })) {
+    test(name + ' address never falls back to the thread or item ID', async () => {
+      const entry = { ...row, writeTo, asks: { text: 'Permission?', count: 1, thread: 'session' } }
+      show({ ...readOf(), items: [entry] }, {}, { host })
+      await expand('Here')
+      expect(screen.queryByRole('textbox')).toBeNull()
+      expect(screen.queryByText('Send')).toBeNull()
+    })
+  }
+
+  test('a host without say does not offer a write action', async () => {
+    show({ ...readOf(), items: [row] })
+    await expand('Here')
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  test('a personal question with a destination still uses answer in a short container', async () => {
+    const entry = { ...row, asks: { text: 'Which?', count: 1, answerHere: true } }
+    const { asked } = show({ ...readOf(), items: [entry] }, {}, { host, box: { height: 56 } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Answer Here' }))
+    typeInto('Your answer', 'yes')
+    clickButton('Send')
+    expect(acts(asked)).toEqual([{ method: 'inbox.answer', params: { module: row.module, id: row.id, answer: 'yes' } }])
+  })
+})
+
+test('mixed conversation keeps separate messages and personal answers on their own items', async () => {
+  const asks = { text: 'First?', count: 2, thread: 'opaque', choices: ['Yes'] }
+  const first = { ...item({ id: 'one', label: 'First?', asks }), writeTo: target }
+  const second = { ...item({ id: 'two', label: 'Second?', entered: 2000, asks: { ...asks, text: 'Second?', answerHere: true } }), writeTo: target }
+  const { asked } = show({ ...readOf(), items: [first, second] }, { 'inbox.say': () => ({ outcome: 'sent' }) },
+    { host: { answers: ['inbox.read', 'inbox.say', 'inbox.answer'] } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Answer 2 questions: Second?' }))
+  fireEvent.keyDown(document.body, { key: '1' })
+  expect(acts(asked)).toEqual([])
+  typeInto('Your answer', 'Keep this')
+  typeInto('Message to Claude', 'Separate')
+  fireEvent.keyDown(screen.getByLabelText('Message to Claude'), { key: 'Enter' })
+  await screen.findByText('Message sent.')
+  expect(replyField().value).toBe('Keep this')
+  fireEvent.keyDown(replyField(), { key: 'Enter' })
+  expect(acts(asked)).toEqual([
+    { method: 'inbox.say', params: { to: target, body: 'Separate' } },
+    { method: 'inbox.answer', params: { module: target.module, id: 'two', answer: 'Keep this' } },
+  ])
+})
+
+test('an unaddressed system decision offers only its own existing actions', async () => {
+  const decision = item({ module: 'kehikko.decisions', id: 'decision', label: 'Review' })
+  show(readOf({ items: [decision] }), {}, { host: { answers: ['inbox.read', 'inbox.say'] } })
+  await expand('Review')
+  expect(screen.queryByText('Send')).toBeNull()
+  expect(screen.queryByRole('textbox')).toBeNull()
 })

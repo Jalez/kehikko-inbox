@@ -28,6 +28,10 @@ draws it on a kehikko instead, under the capability `inbox:person`:
   Outside the editor, press 1–9 for a numbered choice. For multiple questions, focus a choice in the intended question first.
   Enter sends typed text, Shift+Enter adds a line, and Esc returns to the list with your draft saved.
   The host sends and dismisses on a successful `inbox.answer`. Other module questions stay read-only, including permission prompts.
+  **Write** opens a separate message on an item when the host supplies a valid `writeTo` and supports
+  `inbox.say`. It uses that address and the item's project. A message leaves requests for other agents
+  and permissions open. Without a destination (including older hosts, system status and log entries),
+  there is no per-item message field. Neither the thread key nor the item ID identifies a recipient.
   **Write to…** sends a separate message through `inbox.say` in the open project. Enter the module and session IDs
   or choose a session sharing work when the notice board lists one.
 - `kehikot.inbox` from the host: `changed` (read again) and `next` (the person pressed

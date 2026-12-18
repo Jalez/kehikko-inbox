@@ -45,3 +45,8 @@ Feature: Answering a conversation from the Inbox
     Then no answer is sent and the question stays open
     When I press 2 on the second question
     Then only its second choice goes to the host
+
+  Scenario: Write directly from an ordinary item
+    Given I press Write on an item without a question
+    When I type a message and press Enter
+    Then the item stays open and only its conversation receives the message

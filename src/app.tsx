@@ -6,7 +6,7 @@ import { Cover, coverFor, useServerStanding } from 'kehikot-module-protocol/clie
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from 'kehikot-module-protocol/client/ui'
 
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ATTENTION, AfterLine, Body, Mark, Question, Quiet, Ring, Row, SectionDismiss, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
+import { ATTENTION, AfterLine, Body, Mark, ItemEditor, Quiet, Ring, Row, SectionDismiss, SectionHeading, type Answered, type RowAct, type RowGo } from '@/components/parts'
 import { NoticeCount, Notices, Proposal, useBoard, type Board } from '@/components/notices'
 import { useReplyKeys } from '@/reply-keys'
 import { Write } from '@/components/write'
@@ -359,7 +359,7 @@ export function Screen({
           if (sent) setSaid('Message sent.')
         }} />
       ) : small ? (
-        <Small read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} api={api} drafts={drafts} mine={mine} board={board} names={names} notices={notices} onOpen={open} after={after} />
+        <Small canWrite={canWrite} read={read} arranged={arranged} top={arranged ? topOf(arranged, last) : null} trouble={trouble} said={said} highlight={highlight} now={now} api={api} drafts={drafts} mine={mine} board={board} names={names} notices={notices} onOpen={open} after={after} />
       ) : (
         <>
           <main data-kehikot-scroll className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-1">
@@ -405,6 +405,7 @@ export function Screen({
  * in the list meanwhile. Going to it is a button of its own.
  */
 function Small({
+  canWrite,
   read,
   arranged,
   top: first,
@@ -423,6 +424,7 @@ function Small({
 }: {
   read: InboxReadResult | null
   arranged: Arranged | null
+  canWrite: boolean
   top: Shown | null
   trouble: string | null
   said: string | null
@@ -455,6 +457,7 @@ function Small({
   }
   const tally = tallyOf(arranged)
   const key = top ? keyOf(top.item, top.project?.id) : null
+  const compose = top && composeAction(top.item, canWrite)
   const quiet = top ? quietWords(top.item, now()) : null
   const mark = top ? (
     <>
@@ -491,6 +494,11 @@ function Small({
               <span className="min-w-0 flex-1 truncate">{top.item.label}</span>
               {open ? <ChevronDown className="text-muted-foreground size-3 shrink-0" aria-hidden /> : <ChevronRight className="text-muted-foreground size-3 shrink-0" aria-hidden />}
             </button>
+            {compose && !open && (
+              <Button size="sm" variant="outline" aria-label={`${compose} ${top.item.label}`} className="h-5 shrink-0 px-1.5 text-[11px]" onClick={() => setReading(key)}>
+                {compose}
+              </Button>
+            )}
             {go?.offered ? (
               <Button type="button" size="sm" data-go="" title={go.title} className="h-5 max-w-32 shrink-0 truncate px-1.5 text-[11px]" onClick={go.run}>
                 {go.label}
@@ -501,7 +509,7 @@ function Small({
       </div>
       {open && top ? (
         <Body id={body} {...bodyOf(top, now(), mine)} {...(go ? { go } : {})} acts={[...seeActs(top, api, after), ...dismissActs(top, (items, project) => void after(api.act({ do: 'dismiss', keys: keysOf(items), ...(project === undefined ? {} : { project }) }), 'done'))]}>
-          <QuestionOf shown={top} api={api} drafts={drafts} />
+          <QuestionOf canWrite={canWrite} shown={top} api={api} drafts={drafts} />
           {top.item.notice ? <Proposal item={top.item} {...(top.project ? { project: top.project.id } : {})} api={api} mine={board} names={names} now={now()} drafts={drafts} /> : null}
           {said ? (
             <p role="status" data-said="" className="text-muted-foreground">
@@ -565,10 +573,40 @@ function canReply(item: InboxItem) {
   return item.asks?.answerHere === true && item.asks.answered === undefined
 }
 
-function QuestionOf({ shown, api, drafts }: { shown: Shown; api: InboxApi; drafts: Map<string, string> }) {
-  if (answerable(shown.item) || canReply(shown.item)) return <AskedOf shown={shown} api={api} drafts={drafts} />
-  const asks = asksOf(shown.item)
-  return asks ? <AsksText asks={[asks]} /> : null
+function composeAction(item: InboxItem, canWrite: boolean) {
+  if (canReply(item) || (answerable(item) && item.question!.answered === null)) return 'Answer'
+  const session = item.writeTo?.session
+  if (canWrite && session && session.trim() === session && !/[\x00-\x1f\x7f]/.test(session)) return 'Write'
+}
+
+function QuestionOf({ shown, api, drafts, canWrite }: { shown: Shown; api: InboxApi; drafts: Map<string, string>; canWrite: boolean }) {
+  const { item, project } = shown
+  const asks = asksOf(item)
+  const to = composeAction(item, canWrite) === 'Write' && item.writeTo
+  const draft = JSON.stringify(['write', project?.id, item.module, item.id, item.entered, item.asks?.text, item.asks?.thread, item.question?.text, to])
+  return (
+    <>
+      {answerable(item) || canReply(item)
+        ? <AskedOf shown={shown} api={api} drafts={drafts} />
+        : asks && <AsksText asks={[asks]} />}
+      {to && (
+        <ItemEditor
+          key={draft}
+          recipient={to.module === item.module && item.by ? item.by : to.module}
+          draft={drafts.get(draft) ?? ''}
+          onDraft={text => text ? drafts.set(draft, text) : drafts.delete(draft)}
+          onWrite={async text => {
+            try {
+              const got = await api.say(to, text, project?.id)
+              return got.outcome === 'sent' ? { ok: true } : { ok: false, why: got.why || 'Kehikot did not send it.' }
+            } catch (error) {
+              return { ok: false, why: sentence(error) }
+            }
+          }}
+        />
+      )}
+    </>
+  )
 }
 
 /** A conversation's questions, whole and as text: no choices, no reply field. The person answers there. */
@@ -588,7 +626,7 @@ function AsksText({ asks }: { asks: readonly Asks[] }) {
         </div>
       ))}
       <p data-asks-there="" className="text-muted-foreground text-[11px]">
-        Answer it in its conversation: Go to it takes you there.
+        Go to it opens the conversation. Only the intended recipient can answer.
       </p>
     </div>
   )
@@ -597,9 +635,9 @@ function AsksText({ asks }: { asks: readonly Asks[] }) {
 /** Only the host can enable a reply. A replacement question gets a fresh editor. */
 function AskedOf({ shown: { item, project }, api, drafts }: { shown: Shown; api: InboxApi; drafts: Map<string, string> }) {
   const question = answerable(item) ? item.question! : { text: item.asks!.text, choices: item.asks!.choices ?? [], answered: null }
-  const draft = JSON.stringify([project?.id, item.entered, draftKey(item), question, item.asks?.thread])
+  const draft = JSON.stringify([project?.id, item.entered, draftKey(item), question, item.asks?.thread, item.writeTo])
   return (
-    <Question
+    <ItemEditor
       key={draft}
       conversation={canReply(item)}
       question={question}
@@ -667,6 +705,7 @@ function List({
   after: After
   setSaid(said: string | null): void
 }) {
+  const canWrite = host.answers?.includes('inbox.say') === true
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const [mutedOpen, setMutedOpen] = useState(false)
   /*
@@ -752,11 +791,11 @@ function List({
         highlighted={highlight === key}
         open={openRow === key}
         onToggle={(on) => onRow(on ? key : null)}
-        asks={canReply(item) || (answerable(item) && item.question!.answered === null)}
+        compose={composeAction(item, canWrite)}
         {...(go ? { go } : {})}
         acts={[...seeActs(shown, api, after), ...mute(item), ...dismissActs(shown, dismiss)]}
       >
-        <QuestionOf shown={shown} api={api} drafts={drafts} />
+        <QuestionOf canWrite={canWrite} shown={shown} api={api} drafts={drafts} />
         {item.notice ? <Proposal item={item} {...(project ? { project: project.id } : {})} api={api} mine={board} names={names} now={now} drafts={drafts} /> : null}
         {item.after?.said ? (
           <AfterLine after={item.after} onUndo={() => void after(api.undo({ module: item.module, id: item.id }, project?.id), 'done')} />
@@ -779,12 +818,15 @@ function List({
     const members = [...group.members].sort((a, b) => a.item.entered - b.item.entered)
     const count = Math.max(members.length, item.asks?.count ?? 1)
     const all = members.map((one) => one.item)
+    const actions = all.map(one => composeAction(one, canWrite))
+    const compose = actions.includes('Answer') ? 'Answer' : actions.find(Boolean)
     return (
       <Row
         key={key}
         rowKey={key}
         {...drawn}
         label={`${questionsSaid(count)}: ${messageSaid(item)}`}
+        compose={compose}
         asksLabel={false}
         mark={<Mark state={item.state} urgent={members.some((one) => one.item.priority === 'urgent')} quiet={item.quiet} />}
         {...(item.icon ? { icon: item.icon } : {})}
@@ -800,8 +842,8 @@ function List({
             : []),
         ]}
       >
-        {members.some(one => canReply(one.item))
-          ? members.map(one => <QuestionOf key={keyOf(one.item, one.project?.id)} shown={one} api={api} drafts={drafts} />)
+        {compose
+          ? members.map(one => <QuestionOf canWrite={canWrite} key={keyOf(one.item, one.project?.id)} shown={one} api={api} drafts={drafts} />)
           : <AsksText asks={members.map((one) => asksOf(one.item)).filter((one): one is Asks => one !== null)} />}
       </Row>
     )
@@ -875,7 +917,14 @@ function List({
   /* An agent's offer to take the person somewhere is open until taken or dismissed: drawn, never folded away. */
   const offers = arranged.finished.filter((one) => one.item.go)
   const done = arranged.finished.filter((one) => !one.item.go)
-  const finishedRows = heldFinished ? [...done.filter((one) => !heldKeys.has(keyOf(one.item, one.project?.id))), ...heldFinished] : done
+  // Keep the text of seen items, but never keep a withdrawn destination alive in a snapshot.
+  const current = new Map([...done, ...arranged.seen].map(one => [keyOf(one.item, one.project?.id), one]))
+  const held = heldFinished?.map(one => {
+    const latest = current.get(keyOf(one.item, one.project?.id))
+    if (latest) return { ...latest, item: { ...latest.item, seen: true } }
+    return { ...one, item: { ...one.item, writeTo: undefined } }
+  })
+  const finishedRows = held ? [...done.filter(one => !heldKeys.has(keyOf(one.item, one.project?.id))), ...held] : done
   /* Finished is a section like the others: its one Dismiss all beside its title, folded or not. */
   const finishedDismiss = dismissSection(finishedRows, 'Finished')
   const nothing = isNothing(arranged) && finishedRows.length === 0
@@ -1048,7 +1097,7 @@ function List({
       ) : null}
 
       {filter.show === 'all' ? (
-        <Earlier read={read} seen={arranged.seen.map((one) => one.item)} where={filter.where} api={api} now={now} mine={mine} openRow={openRow} onRow={onRow} after={after} setSaid={setSaid} onDismiss={(item) => dismiss([item])} />
+        <Earlier canWrite={canWrite} drafts={drafts} read={read} seen={arranged.seen.map((one) => one.item)} where={filter.where} api={api} now={now} mine={mine} openRow={openRow} onRow={onRow} after={after} setSaid={setSaid} onDismiss={(item) => dismiss([item])} />
       ) : null}
 
       {muted.length ? (
@@ -1087,6 +1136,8 @@ function List({
 
 /** Earlier: collapsed; what finished and was seen, then the log of what closed, a page at a time. */
 function Earlier({
+  canWrite,
+  drafts,
   read,
   seen,
   where,
@@ -1100,6 +1151,8 @@ function Earlier({
   onDismiss,
 }: {
   read: InboxReadResult
+  canWrite: boolean
+  drafts: Map<string, string>
   seen: InboxItem[]
   where: Filter['where']
   api: InboxApi
@@ -1166,6 +1219,7 @@ function Earlier({
             <ul data-earlier="">
               {seen.map((item) => (
                 <Row
+                  compose={composeAction(item, canWrite)}
                   key={`seen:${keyOf(item)}`}
                   rowKey={`seen:${keyOf(item)}`}
                   mark={<Ring label="finished, seen" />}
@@ -1182,7 +1236,9 @@ function Earlier({
                   open={openRow === `seen:${keyOf(item)}`}
                   onToggle={(on) => onRow(on ? `seen:${keyOf(item)}` : null)}
                   acts={[{ icon: 'dismiss', label: `dismiss ${item.label}`, title: 'Dismiss — it returns only if it changes', words: 'Dismiss', run: () => onDismiss(item) }]}
-                />
+                >
+                  <QuestionOf shown={{ item }} canWrite={canWrite} api={api} drafts={drafts} />
+                </Row>
               ))}
               {log === null ? (
                 <li className="text-muted-foreground px-2 py-1 text-[11px]">Reading…</li>

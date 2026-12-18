@@ -80,7 +80,7 @@ export interface InboxApi {
   read(): Promise<InboxReadResult>
   log(scope: InboxScope, offset: number, limit: number): Promise<InboxLogResult>
   act(params: ActParams): Promise<InboxActResult>
-  say(to: AgentSessionRef, body: string): Promise<InboxAnswerResult>
+  say(to: AgentSessionRef, body: string, project?: number): Promise<InboxAnswerResult>
   answer(key: InboxKey, said: { choice: string } | { answer: string }, project?: number): Promise<InboxAnswerResult>
   open(key: InboxKey, project?: number): Promise<InboxOpenResult>
   use(module: string, use: boolean): Promise<InboxUseResult>
@@ -231,7 +231,7 @@ export function inboxApi(request: Request, skip: Skip = defaultSkip): InboxApi {
     read: async () => readInbox(await call('inbox.read', {}), skip),
     log: async (scope, offset, limit) => readLog(await call('inbox.log', { scope, offset, limit }), skip),
     act: (params) => ask('inbox.act', { ...params }, inboxActResult),
-    say: (to, body) => ask('inbox.say', { to, body }, inboxSayResult),
+    say: (to, body, project) => ask('inbox.say', withProject({ to, body }, project), inboxSayResult),
     answer: (key, said, project) => ask('inbox.answer', withProject({ module: key.module, id: key.id, ...said }, project), inboxAnswerResult),
     open: (key, project) => ask('inbox.open', withProject({ module: key.module, id: key.id }, project), inboxOpenResult),
     use: (module, use) => ask('inbox.use', { module, use }, inboxUseResult),
