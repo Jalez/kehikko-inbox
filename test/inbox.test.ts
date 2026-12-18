@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   arrange, findItem, fold, placeSaid, tallyOf, tallySaid, topOf, shortTime, exactTime, messageSaid, initialOf, draftKey, nextUp, nothingNext, scopeOf,
   seenAllReaches, seenAllWords, earlierWords, forgetWords, emptyWords, elsewhereWords, FOLD_FROM, type Shown,
-  answerable, asksOf, goingOf, countOf, questionsSaid, adoptGroupSaid,
+  answerable, asksOf, goingOf, countOf, questionsSaid, adoptGroupSaid, waitsOnPerson,
   FINISHED_KEPT_MS, finishedLongAgo, finishedFoldWords, seenOnUnfold, whereOf,
 } from '../src/inbox.ts'
 import { item, readOf } from './fixtures.ts'
@@ -363,6 +363,14 @@ describe('questions: the host’s answered here, a module’s in its conversatio
     expect(rows[0]!.thread).toBe(true)
     expect(countOf(list)).toBe(4)
     expect(countOf(shown([item({ id: 'y', asks: { text: 'old', count: 1, answered: 'Yes' } })]))).toBe(0)
+    /* Answered, it waits on its conversation: drawn with what is going on, never in Needs you, nor Next's (#1113). */
+    const answered = item({ id: 'y', asks: { text: 'old', count: 1, answered: 'Yes' } })
+    expect(waitsOnPerson(answered)).toBe(false)
+    const all = arrange({ items: [answered, t('z', 'two')], elsewhere: [] }, { show: 'all', where: 'everywhere' })
+    expect(all.needs.map((one) => one.item.id)).toEqual(['z'])
+    expect(all.working.map((one) => one.item.id)).toEqual(['y'])
+    expect(arrange({ items: [answered], elsewhere: [] }, { show: 'needs', where: 'everywhere' }).working).toEqual([])
+    expect(nextUp(arrange({ items: [answered], elsewhere: [] }, { show: 'all', where: 'everywhere' }), null)).toBeNull()
     const elsewhere = fold([{ item: t('a', 'one') }, { item: t('b', 'one'), project: { id: 7, name: 'Other' } }])
     expect(elsewhere).toHaveLength(2)
     expect(fold(shown(Array.from({ length: 500 }, (_, i) => t(`q${i}`, 'one'))))).toHaveLength(1)
