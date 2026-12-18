@@ -18,8 +18,8 @@ export function useReplyKeys(open: boolean, back: () => void) {
         return
       }
       if (editor || !/^[1-9]$/.test(event.key)) return
-      const questions = body.querySelectorAll('[data-conversation-reply]')
-      const question = target?.closest('[data-conversation-reply]') ?? (questions.length === 1 ? questions[0] : null)
+      const questions = body.querySelectorAll('[data-question], [data-asks-text]')
+      const question = target?.closest('[data-conversation-reply]') ?? (questions.length === 1 ? body.querySelector('[data-conversation-reply]') : null)
       const choice = question?.querySelectorAll<HTMLButtonElement>('[data-choice]')[Number(event.key) - 1]
       if (!choice || choice.disabled) return
       event.preventDefault()
