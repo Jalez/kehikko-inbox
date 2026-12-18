@@ -82,7 +82,7 @@ import { placesOf, shownNotices, spaceNames, type SpaceNames } from '@/notices'
 import { useReveal } from '@/reveal'
 import { NOTHING_NEEDS_YOU, TURN_GROUPS, TURN_WORDS, nameFromId } from '@/turns'
 import { answersTurns } from '@/wire/steps-api'
-import { writeTarget, answersNoInbox, answersNoNotices, inboxApi, isTooOld, sentence, type InboxApi } from '@/wire/inbox-api'
+import { answersNoInbox, answersNoNotices, inboxApi, isTooOld, sentence, type InboxApi } from '@/wire/inbox-api'
 import { useKehikot, type Host } from '@/wire/use-kehikot'
 
 /** A `kehikot.inbox` the host sent, numbered so the same signal twice is two. */
@@ -575,13 +575,14 @@ function canReply(item: InboxItem) {
 
 function composeAction(item: InboxItem, canWrite: boolean) {
   if (canReply(item) || (answerable(item) && item.question!.answered === null)) return 'Answer'
-  if (canWrite && writeTarget(item)) return 'Write'
+  const session = item.writeTo?.session
+  if (canWrite && session && session.trim() === session && !/[\x00-\x1f\x7f]/.test(session)) return 'Write'
 }
 
 function QuestionOf({ shown, api, drafts, canWrite }: { shown: Shown; api: InboxApi; drafts: Map<string, string>; canWrite: boolean }) {
   const { item, project } = shown
   const asks = asksOf(item)
-  const to = composeAction(item, canWrite) === 'Write' && writeTarget(item)
+  const to = composeAction(item, canWrite) === 'Write' && item.writeTo
   const draft = JSON.stringify(['write', project?.id, item.module, item.id, item.entered, item.asks?.text, item.asks?.thread, item.question?.text, to])
   return (
     <>
@@ -634,7 +635,7 @@ function AsksText({ asks }: { asks: readonly Asks[] }) {
 /** Only the host can enable a reply. A replacement question gets a fresh editor. */
 function AskedOf({ shown: { item, project }, api, drafts }: { shown: Shown; api: InboxApi; drafts: Map<string, string> }) {
   const question = answerable(item) ? item.question! : { text: item.asks!.text, choices: item.asks!.choices ?? [], answered: null }
-  const draft = JSON.stringify([project?.id, item.entered, draftKey(item), question, item.asks?.thread, writeTarget(item)])
+  const draft = JSON.stringify([project?.id, item.entered, draftKey(item), question, item.asks?.thread, item.writeTo])
   return (
     <ItemEditor
       key={draft}

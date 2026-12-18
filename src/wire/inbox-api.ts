@@ -5,7 +5,6 @@ import {
   inboxSayResult,
   type AgentSessionRef,
   inboxItemSchema,
-  agentSessionRefSchema,
   inboxNextKeySchema,
   inboxLogRowSchema,
   inboxOpenResult,
@@ -115,12 +114,6 @@ const issueWords = (issue: z.ZodIssue | undefined): string => `${issue?.path.len
 /** A whole number of ms or a count as this Inbox uses it; a float or a negative from an older host is read, not refused. */
 const count = z.number().finite().transform((n) => (n > 0 ? Math.floor(n) : 0))
 
-// Protocol 2.208 strips this optional host field. A bad address loses only the editor.
-const addressedItem = inboxItemSchema.extend({
-  writeTo: agentSessionRefSchema.refine(to => to.session.trim() === to.session && !/[\x00-\x1f\x7f]/.test(to.session)).optional().catch(undefined),
-})
-export const writeTarget = (item: InboxItem & { writeTo?: AgentSessionRef }) => item.writeTo
-
 /**
  * The envelope of an answer, read leniently: the lists are read one entry at a time below, so one
  * item over a limit costs that item and not the whole Inbox.
@@ -174,11 +167,11 @@ export function readInbox(data: unknown, skip: Skip = defaultSkip): InboxReadRes
   const { rev, items, next, elsewhere, earlier, muted } = envelope.data
   return {
     rev,
-    items: byName(each(items, addressedItem, 'item', skip) as InboxItem[]),
+    items: byName(each(items, inboxItemSchema, 'item', skip) as InboxItem[]),
     next,
     elsewhere: each(elsewhere, projectEnvelope, 'project', skip).map(({ project, items: theirs }) => ({
       project,
-      items: byName(each(theirs, addressedItem, `item of ${project.name.slice(0, 60)}`, skip) as InboxItem[]),
+      items: byName(each(theirs, inboxItemSchema, `item of ${project.name.slice(0, 60)}`, skip) as InboxItem[]),
     })),
     earlier,
     muted: each(muted, mutedSchema, 'muted module', skip),
