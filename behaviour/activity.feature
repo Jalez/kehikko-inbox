@@ -1,3 +1,4 @@
+@UC-INBOX-001
 Feature: Read and act on activity
 
   Scenario: See only activity in Auth

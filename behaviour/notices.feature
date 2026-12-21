@@ -1,3 +1,4 @@
+@UC-INBOX-004
 Feature: Manage project notices
 
   Scenario: Decide whether notices should stay
