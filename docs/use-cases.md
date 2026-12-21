@@ -54,3 +54,9 @@ Run `bun test` as in module CI. Each feature carries its stable use case ID as a
 ## UC-INBOX-008 [Undo tracker adoption](../behaviour/tracker.feature)
 
 - Reverse a tracker placement
+
+## UC-INBOX-009 [Act on a request without a conversation](../behaviour/requests.feature)
+
+- Open a review after nested adoption
+- Answer a step while no agent is available
+- Open an external task on a fresh press

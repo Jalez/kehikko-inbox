@@ -1176,3 +1176,93 @@ journey('attention', () => {
     },
   }
 })
+
+journey('requests', () => {
+  let shown: ReturnType<typeof show>
+  const review = { module: 'kehikko.trackers', id: 'review-42' }
+  const decision = { module: 'kehikko.decisions', id: 'decision:kehikot.journeys:auth:legal' }
+  const place = { space: [{ id: 'p', name: 'Parent' }, { id: 'c', name: 'Child' }] }
+  const question = { text: 'Which licence?', choices: [], answered: null }
+  const step = item({ ...decision, label: 'Legal approval', detail: 'Needed before release', question, place })
+  const record = (items: InboxItem[]) => ({ ...readOf(), items })
+  const saved = (delivery: string) => record([{ ...step, state: 'working', question: { ...question, answered: 'MIT', delivery } } as InboxItem])
+  return {
+    async 'a review request has no owner'() {
+      const request = { ...item({ ...review, place: undefined, adoptable: true }), action: 'review' }
+      shown = show(record([request, item({ module: review.module, id: 'activity', state: 'done' })]))
+      expect(await screen.findByText('Open review')).toBeTruthy()
+      expect(acts(shown.asked)).toEqual([])
+    },
+    async 'it is adopted into Parent then Child and the record refreshes'() {
+      shown.rendered.unmount()
+      const request = { ...item({ ...review, place, label: 'Review 42' }), action: 'review' }
+      shown = show(record([request]))
+      fireEvent.click(await screen.findByText('Open review'))
+    },
+    async 'I can open the review and visit Child separately without answering'() {
+      const child = await screen.findByRole('button', { name: 'Go to Child' })
+      expect(child.title).toContain('Parent › Child')
+      fireEvent.click(child)
+      expect(acts(shown.asked)).toEqual([
+        { method: 'inbox.open', params: { ...review, target: 'action' } },
+        { method: 'inbox.open', params: review },
+      ])
+      expect(screen.getAllByText('Open review').length).toBeGreaterThan(0)
+    },
+    'a waiting step has no conversation'() {
+      let read = record([step])
+      shown = show(read, { 'inbox.read': () => read, 'inbox.answer': () => {
+        read = saved('pending')
+        return { outcome: 'sent', why: '' }
+      } })
+    },
+    async 'I answer the question in Inbox'() {
+      fireEvent.click(await screen.findByText('Answer'))
+      expect(screen.getByText(question.text)).toBeTruthy()
+      expect(bodyNow().getByText(step.detail!)).toBeTruthy()
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'MIT' } })
+      fireEvent.click(screen.getByText('Send'))
+      await screen.findByText('Answer saved. Waiting for an agent.')
+      expect(acts(shown.asked)).toEqual([{ method: 'inbox.answer', params: { ...decision, answer: 'MIT' } }])
+    },
+    async 'I see my saved answer pending after reload'() {
+      shown.rendered.unmount()
+      shown = show(saved('pending'))
+      await expand(step.label)
+      expect(screen.getByText('Answered: MIT')).toBeTruthy()
+      expect(screen.getByText('Answer saved. Waiting for an agent.')).toBeTruthy()
+      expect(screen.queryByLabelText('Your answer')).toBeNull()
+    },
+    async 'I see delivery when a fallback agent receives it'() {
+      shown.rendered.unmount()
+      shown = show(saved('delivered'))
+      await expand(step.label)
+      expect(screen.getByText('Answer delivered to an agent.')).toBeTruthy()
+      expect(acts(shown.asked)).toEqual([])
+    },
+    async 'an external task is next'() {
+      const task = { ...item({ ...decision, place }), action: 'external' }
+      shown = show(record([task]))
+      await screen.findByText('Open task')
+    },
+    async 'the host signals Next'() {
+      await act(async () => shown.rerender({ kind: 'next', next: decision, n: 1 }))
+    },
+    'only my press opens the task'() {
+      expect(acts(shown.asked)).toEqual([])
+      fireEvent.click(bodyNow().getByText('Open task'))
+      expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { ...decision, target: 'action' } }])
+    },
+  }
+})
+
+test('ordinary activity and untrusted fields cannot offer a review or decision editor', async () => {
+  const question = { text: 'Continue?', choices: [], answered: null }
+  const spoof = { ...item({ id: 'decision:planner:p:gate', question }), action: 'review' }
+  const bad = { ...item({ module: 'kehikko.decisions', id: 'decision', question }), action: 'external' }
+  show({ ...readOf(), items: [spoof, bad, item({ module: 'kehikko.trackers', id: 'update', label: 'Review requested' })] })
+  await screen.findByText('Review requested')
+  expect(screen.queryByText('Open review')).toBeNull()
+  expect(screen.queryByText('Open task')).toBeNull()
+  expect(screen.queryByText('Answer')).toBeNull()
+})

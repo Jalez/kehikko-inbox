@@ -86,6 +86,7 @@ export const goWords = (item: Pick<InboxItem, 'go'>): string | null => (item.go 
 const HOST_ANSWERS: Readonly<Record<string, RegExp>> = {
   'kehikko.modules': /^retired-installed$/,
   'kehikko.trackers': /./,
+  'kehikko.decisions': /^decision:[^:]+:[^:]*:.+$/,
   'kehikko.notices': /^notice:[1-9]\d{0,14}:[1-9]\d{0,14}$/,
   'kehikko.clearing': /^proposal:[1-9]\d{0,14}$/,
   'kehikko.worktrees': /^(?:quiet:\d+|tidy:offer)$/,
@@ -97,6 +98,18 @@ const HOST_ANSWERS: Readonly<Record<string, RegExp>> = {
 /** Whether the item's `question` is one of the host's own, answered here. Never by words, choices or prefix. */
 export const answerable = (item: Pick<InboxItem, 'module' | 'id' | 'question'>): boolean =>
   item.question !== undefined && Object.hasOwn(HOST_ANSWERS, item.module) && HOST_ANSWERS[item.module]!.test(item.id)
+
+/** Only a host request can offer a direct destination. Its URL stays with the host. */
+export function directAction(item: InboxKey & Partial<InboxItem> & { action?: string }): string | undefined {
+  if (item.state !== 'attention' || item.go || item.asks) return
+  if (item.module === 'kehikko.trackers' && item.action === 'review') return 'Open review'
+  if (item.module === 'kehikko.decisions' && HOST_ANSWERS[item.module]!.test(item.id) && item.action === 'external') return 'Open task'
+}
+
+export const actHere = (item: InboxKey & Partial<InboxItem>) =>
+  Boolean(directAction(item) || (item.module === 'kehikko.decisions' && answerable(item)))
+
+const separate = (item: InboxItem) => item.go || actHere(item)
 
 /** The text and grouping of a module's question. */
 export interface Asks {
@@ -270,7 +283,7 @@ export interface Folded {
 export const adoptGroupSaid = (count: number, by: string): string => `${count} ${by.toLowerCase()} ${count === 1 ? 'item' : 'items'} to adopt`
 
 /** The row items waiting to be adopted stand in, within their module and project; null for any other. */
-const adoptOf = ({ item, project }: Shown): string | null => (item.adoptable ? `${project?.id ?? ''}\u0001${item.module}` : null)
+const adoptOf = ({ item, project }: Shown): string | null => (item.adoptable && !separate(item) ? `${project?.id ?? ''}\u0001${item.module}` : null)
 
 /** What several rows say alike: the same of one module with the same second line, asking nothing of their own. Null for one that stands alone. */
 const alikeOf = ({ item }: Shown): string | null => (item.detail && !item.question && !item.asks && !item.says && !item.go ? `${item.state}\u0001${item.detail}` : null)
@@ -296,7 +309,7 @@ export function fold(list: readonly Shown[]): Folded[] {
       const at = key(one)
       /* An offer to take the person somewhere is its own row, never folded: its button is the point. So is a conversation's question. */
       /* Nor an item waiting to be adopted: those are a row of their own (`adoptOf`). */
-      if (at !== null && !one.item.go && threadOf(one) === null && adoptOf(one) === null) count.set(at, (count.get(at) ?? 0) + 1)
+      if (at !== null && !separate(one.item) && threadOf(one) === null && adoptOf(one) === null) count.set(at, (count.get(at) ?? 0) + 1)
     }
     return count
   }
@@ -346,7 +359,7 @@ export function fold(list: readonly Shown[]): Folded[] {
       continue
     }
     const group = groupOf(one)
-    if (one.item.go || group === null) {
+    if (separate(one.item) || group === null) {
       rows.push({ head: one, members: [one], key: keyOf(one.item, one.project?.id) })
       continue
     }
