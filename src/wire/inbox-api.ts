@@ -5,7 +5,6 @@ import {
   inboxSayResult,
   type AgentSessionRef,
   inboxItemSchema,
-  inboxQuestionSchema,
   inboxNextKeySchema,
   inboxLogRowSchema,
   inboxOpenResult,
@@ -33,7 +32,6 @@ import {
   type InboxAdoptWithResult,
   type InboxActResult,
   type InboxAnswerResult,
-  type InboxItem,
   type InboxKey,
   type InboxLogResult,
   type InboxLogRow,
@@ -158,14 +156,6 @@ const byName = <T extends { by: string }>(list: T[]): T[] => list.map((one) => (
 const unreadable = (method: string, error: z.ZodError): Error =>
   new Error(`The host answered ${method} in a shape this Inbox does not read (${issueWords(error.issues[0])}).`)
 
-// Additive 2.212 fields while the module still builds against 2.209.
-const recordItem = inboxItemSchema.extend({
-  action: z.enum(['review', 'external']).optional().catch(undefined),
-  question: inboxQuestionSchema.extend({
-    delivery: z.enum(['pending', 'delivered']).optional().catch(undefined),
-  }).optional(),
-})
-
 /**
  * `inbox.read`, read item by item: the items that fit are kept, each one that does not is skipped
  * with one line naming the field. Only an envelope that does not read is an error.
@@ -176,11 +166,11 @@ export function readInbox(data: unknown, skip: Skip = defaultSkip): InboxReadRes
   const { rev, items, next, elsewhere, earlier, muted } = envelope.data
   return {
     rev,
-    items: byName(each(items, recordItem, 'item', skip) as InboxItem[]),
+    items: byName(each(items, inboxItemSchema, 'item', skip)),
     next,
     elsewhere: each(elsewhere, projectEnvelope, 'project', skip).map(({ project, items: theirs }) => ({
       project,
-      items: byName(each(theirs, recordItem, `item of ${project.name.slice(0, 60)}`, skip) as InboxItem[]),
+      items: byName(each(theirs, inboxItemSchema, `item of ${project.name.slice(0, 60)}`, skip)),
     })),
     earlier,
     muted: each(muted, mutedSchema, 'muted module', skip),

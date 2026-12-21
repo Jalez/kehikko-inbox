@@ -100,7 +100,7 @@ export const answerable = (item: Pick<InboxItem, 'module' | 'id' | 'question'>):
   item.question !== undefined && Object.hasOwn(HOST_ANSWERS, item.module) && HOST_ANSWERS[item.module]!.test(item.id)
 
 /** Only a host request can offer a direct destination. Its URL stays with the host. */
-export function directAction(item: InboxKey & Partial<InboxItem> & { action?: string }): string | undefined {
+export function directAction(item: InboxKey & Partial<InboxItem>): string | undefined {
   if (item.state !== 'attention' || item.go || item.asks) return
   if (item.module === 'kehikko.trackers' && item.action === 'review') return 'Open review'
   if (item.module === 'kehikko.decisions' && HOST_ANSWERS[item.module]!.test(item.id) && item.action === 'external') return 'Open task'

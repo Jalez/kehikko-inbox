@@ -1185,17 +1185,17 @@ journey('requests', () => {
   const question = { text: 'Which licence?', choices: [], answered: null }
   const step = item({ ...decision, label: 'Legal approval', detail: 'Needed before release', question, place })
   const record = (items: InboxItem[]) => ({ ...readOf(), items })
-  const saved = (delivery: string) => record([{ ...step, state: 'working', question: { ...question, answered: 'MIT', delivery } } as InboxItem])
+  const saved = (delivery: NonNullable<InboxItem['question']>['delivery']) => record([{ ...step, state: 'working', question: { ...question, answered: 'MIT', delivery } }])
   return {
     async 'a review request has no owner'() {
-      const request = { ...item({ ...review, place: undefined, adoptable: true }), action: 'review' }
+      const request = item({ ...review, place: undefined, adoptable: true, action: 'review' })
       shown = show(record([request, item({ module: review.module, id: 'activity', state: 'done' })]))
       expect(await screen.findByText('Open review')).toBeTruthy()
       expect(acts(shown.asked)).toEqual([])
     },
     async 'it is adopted into Parent then Child and the record refreshes'() {
       shown.rendered.unmount()
-      const request = { ...item({ ...review, place, label: 'Review 42' }), action: 'review' }
+      const request = item({ ...review, place, label: 'Review 42', action: 'review' })
       shown = show(record([request]))
       fireEvent.click(await screen.findByText('Open review'))
     },
@@ -1241,7 +1241,7 @@ journey('requests', () => {
       expect(acts(shown.asked)).toEqual([])
     },
     async 'an external task is next'() {
-      const task = { ...item({ ...decision, place }), action: 'external' }
+      const task = item({ ...decision, place, action: 'external' })
       shown = show(record([task]))
       await screen.findByText('Open task')
     },
@@ -1258,8 +1258,8 @@ journey('requests', () => {
 
 test('ordinary activity and untrusted fields cannot offer a review or decision editor', async () => {
   const question = { text: 'Continue?', choices: [], answered: null }
-  const spoof = { ...item({ id: 'decision:planner:p:gate', question }), action: 'review' }
-  const bad = { ...item({ module: 'kehikko.decisions', id: 'decision', question }), action: 'external' }
+  const spoof = item({ id: 'decision:planner:p:gate', question, action: 'review' })
+  const bad = item({ module: 'kehikko.decisions', id: 'decision', question, action: 'external' })
   show({ ...readOf(), items: [spoof, bad, item({ module: 'kehikko.trackers', id: 'update', label: 'Review requested' })] })
   await screen.findByText('Review requested')
   expect(screen.queryByText('Open review')).toBeNull()

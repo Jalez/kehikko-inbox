@@ -407,7 +407,7 @@ type EditorProps = {
   draft: string
   onDraft(text: string): void
 } & (
-  | { conversation: boolean; question: NonNullable<InboxItem['question']> & { delivery?: 'pending' | 'delivered' }; onAnswer(said: Said): Promise<Answered> }
+  | { conversation: boolean; question: NonNullable<InboxItem['question']>; onAnswer(said: Said): Promise<Answered> }
   | { recipient: string; onWrite(text: string): Promise<Answered> }
 )
 
