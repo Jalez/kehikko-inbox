@@ -1,3 +1,4 @@
+import { journey } from './journey.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { NOTICE_LIMITS, SERVER_METHODS, actNeedsPress, inboxNoticeActParams, inboxNoticeReplyParams, inboxNoticeSchema, inboxNoticeUseParams, inboxNoticeWriteParams, inboxOverlapSchema, type InboxNotice, type InboxNoticesResult, type InboxOverlap, type InboxReadResult } from 'kehikot-module-protocol'
@@ -300,22 +301,6 @@ describe('the person’s acts, each on its own press', () => {
     ])
   })
 
-  test('End now, Keep and Decline: the notice, the rev that was drawn, and the board read again', async () => {
-    const at = show(boardOf({ notices: [notice({ id: 4, rev: 3, wants: 'permanent' })] }))
-    await row('notice 4')
-    expect(at.acts()).toEqual([])
-    await press('Keep')
-    await press('Decline')
-    await press('End now')
-    expect(at.acts()).toEqual([
-      { method: 'inbox.noticeAct', params: { do: 'keep', id: 4, rev: 3 } },
-      { method: 'inbox.noticeAct', params: { do: 'decline', id: 4, rev: 3 } },
-      { method: 'inbox.noticeAct', params: { do: 'end', id: 4 } },
-    ])
-    for (const { params } of at.acts()) expect(inboxNoticeActParams.safeParse(params).success).toBe(true)
-    expect(at.boards().length).toBe(4)
-  })
-
   test('a kept one is not kept again; the person’s own has no Reply and no module to turn off', async () => {
     show(boardOf({ notices: [notice({ id: 1, from: PERSON, until: null, permanent: true, replies: false })] }))
     await row('notice 1')
@@ -360,67 +345,6 @@ describe('the person’s acts, each on its own press', () => {
     await row('notice 4')
     await press('End now')
     expect(document.querySelector('[data-notice-said]')?.textContent).toBe('A press in this frame is needed.')
-  })
-
-  test('Reply: a message to its author, kept as a draft until it is sent', async () => {
-    const at = show(boardOf({ notices: [notice({ id: 4 }), notice({ id: 5, replies: false })] }))
-    await row('notice 5')
-    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
-    await row('notice 4')
-    await press('Reply')
-    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to Claude Code' }), { target: { value: ' use the branch ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Less of notice 4' }))
-    await row('notice 4')
-    expect((screen.getByRole('textbox', { name: 'Reply to Claude Code' }) as HTMLTextAreaElement).value).toBe(' use the branch ')
-    expect(at.acts()).toEqual([])
-    await press('Send')
-    expect(at.acts()).toEqual([{ method: 'inbox.noticeReply', params: { id: 4, body: 'use the branch' } }])
-    expect(inboxNoticeReplyParams.safeParse(at.acts()[0]!.params).success).toBe(true)
-    expect(document.querySelector('[data-notice-said]')?.textContent).toBe('Sent to Claude Code.')
-    expect(screen.queryByRole('textbox')).toBeNull()
-    await press('Reply')
-    expect((screen.getByRole('textbox', { name: 'Reply to Claude Code' }) as HTMLTextAreaElement).value).toBe('')
-  })
-
-  test('Turn off notices from a module, and the way back at the foot', async () => {
-    const at = show(boardOf({ notices: [notice({ id: 4 })] }))
-    await row('notice 4')
-    await press('Turn off notices from Claude Code')
-    expect(at.acts()).toEqual([{ method: 'inbox.noticeUse', params: { module: 'kehikot.claude', use: false } }])
-    await at.changed({ board: boardOf({ notices: [notice({ id: 4 })], off: [{ id: 'kehikot.claude', name: 'Claude Code' }] }) })
-    expect(screen.queryByRole('button', { name: 'Turn off notices from Claude Code' })).toBeNull()
-    expect(document.querySelector('[data-body]')?.textContent).toContain('no session is told this one')
-    await press('turn notices from Claude Code on again')
-    expect(at.acts().at(-1)).toEqual({ method: 'inbox.noticeUse', params: { module: 'kehikot.claude', use: true } })
-    for (const { params } of at.acts()) expect(inboxNoticeUseParams.safeParse(params).success).toBe(true)
-  })
-
-  test('Write one: previewed as it is told, posted by its button alone, and only what can be', async () => {
-    const at = show(boardOf())
-    await section()
-    await press('Write one')
-    const post = () => screen.getByRole('button', { name: 'Post' }) as HTMLButtonElement
-    expect(post().disabled).toBe(true)
-    const text = screen.getByRole('textbox', { name: 'What the notice says' })
-    fireEvent.change(text, { target: { value: 'main is\nfrozen' } })
-    await press('Say what it is about (optional)')
-    fireEvent.change(screen.getByRole('textbox', { name: 'Files' }), { target: { value: '/etc' } })
-    expect(post().disabled).toBe(true)
-    expect(screen.getByRole('alert').textContent).toStartWith('Files: ')
-    fireEvent.change(screen.getByRole('textbox', { name: 'Files' }), { target: { value: 'src/**' } })
-    fireEvent.change(screen.getByRole('combobox', { name: 'How long it stands' }), { target: { value: 'kept' } })
-    const told = document.querySelector('[data-notice-preview]') as HTMLElement
-    expect(told.querySelector('[data-notice-text]')?.textContent).toBe('main is frozen')
-    expect(told.textContent).toContain('File: src/**')
-    expect(told.textContent).toContain('Stands until you end it.')
-    fireEvent.submit(document.querySelector('[data-notice-form]')!)
-    expect(at.acts()).toEqual([])
-    await act(async () => void fireEvent.click(post()))
-    expect(at.acts()).toEqual([{ method: 'inbox.noticeWrite', params: { text: 'main is frozen', about: { paths: ['src/**'] }, permanent: true } }])
-    expect(inboxNoticeWriteParams.safeParse(at.acts()[0]!.params).success).toBe(true)
-    expect(document.querySelector('[data-notice-form]')).toBeNull()
-    await press('Write one')
-    expect((screen.getByRole('textbox', { name: 'What the notice says' }) as HTMLTextAreaElement).value).toBe('')
   })
 
   test('not posted: why, and nothing typed is lost; another project has its own draft', async () => {
@@ -477,18 +401,29 @@ describe('a proposal is an Inbox item', () => {
     expect(at.acts()).toEqual([])
   })
 
-  test('another project’s: its board is read as the row opens and not before, and the act names that project', async () => {
-    const at = show(null, {
-      read: readOf({ elsewhere: [{ project: { id: 5, name: 'Portal' }, items: [asks()] }] }),
-      answers: { 'inbox.notices': (params) => (params.project === 5 ? board() : boardOf()) },
-    })
-    const needs = await screen.findByRole('region', { name: 'needs you' })
-    await section()
-    expect(at.boards().map((one) => one.params)).toEqual([{}])
-    await act(async () => void fireEvent.click(needs.querySelector('[data-row]')!))
-    expect(at.boards().map((one) => one.params)).toEqual([{}, { project: 5 }])
-    await press('Keep')
-    expect(at.acts()).toEqual([{ method: 'inbox.noticeAct', params: { do: 'keep', id: 7, rev: 2, project: 5 } }])
+  journey('proposal', () => {
+    let at: ReturnType<typeof show>
+    let needs: HTMLElement
+    return {
+      async 'a proposal from Portal'() {
+        at = show(null, { read: readOf({ elsewhere: [{ project: { id: 5, name: 'Portal' }, items: [asks()] }] }), answers: { 'inbox.notices': params => params.project === 5 ? board() : boardOf() } })
+        needs = await screen.findByRole('region', { name: 'needs you' })
+        await section()
+        expect(at.boards().map(one => one.params)).toEqual([{}])
+      },
+      async 'I open the proposal'() {
+        await act(async () => void fireEvent.click(needs.querySelector('[data-row]')!))
+      },
+      'the Inbox reads the Portal board'() {
+        expect(at.boards().map(one => one.params)).toEqual([{}, { project: 5 }])
+      },
+      async 'I keep the proposed notice'() {
+        await press('Keep')
+      },
+      'Portal receives the decision for that revision'() {
+        expect(at.acts()).toEqual([{ method: 'inbox.noticeAct', params: { do: 'keep', id: 7, rev: 2, project: 5 } }])
+      },
+    }
   })
 
   test('the one line: how many notices, and a proposal read under it with Keep and Decline', async () => {
@@ -514,4 +449,120 @@ describe('a proposal is an Inbox item', () => {
       Object.assign(globalThis, was)
     }
   })
+})
+
+journey('notices', () => {
+  let at: ReturnType<typeof show>
+  let post: () => HTMLButtonElement
+  return {
+    async 'I read a request to keep a notice'() {
+      at = show(boardOf({ notices: [notice({ id: 4, rev: 3, wants: 'permanent' })] }))
+      await row('notice 4')
+      expect(at.acts()).toEqual([])
+    },
+    async 'I use Keep, Decline and End now'() {
+      await press('Keep')
+      await press('Decline')
+      await press('End now')
+    },
+    'the host sees the displayed revision for both decisions and refreshes the board'() {
+      expect(at.acts()).toEqual([
+        { method: 'inbox.noticeAct', params: { do: 'keep', id: 4, rev: 3 } },
+        { method: 'inbox.noticeAct', params: { do: 'decline', id: 4, rev: 3 } },
+        { method: 'inbox.noticeAct', params: { do: 'end', id: 4 } },
+      ])
+      for (const { params } of at.acts()) expect(inboxNoticeActParams.safeParse(params).success).toBe(true)
+      expect(at.boards().length).toBe(4)
+    },
+    async 'only one of two notices accepts replies'() {
+      at = show(boardOf({ notices: [notice({ id: 4 }), notice({ id: 5, replies: false })] }))
+      await row('notice 5')
+      expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
+      await row('notice 4')
+    },
+    async 'I draft a reply and reopen the notice'() {
+      await press('Reply')
+      fireEvent.change(screen.getByRole('textbox', { name: 'Reply to Claude Code' }), { target: { value: ' use the branch ' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Less of notice 4' }))
+      await row('notice 4')
+    },
+    'the unsent draft remains'() {
+      expect((screen.getByRole('textbox', { name: 'Reply to Claude Code' }) as HTMLTextAreaElement).value).toBe(' use the branch ')
+      expect(at.acts()).toEqual([])
+    },
+    async 'I send the reply'() {
+      await press('Send')
+    },
+    'the author receives my words and the editor closes'() {
+      expect(at.acts()).toEqual([{ method: 'inbox.noticeReply', params: { id: 4, body: 'use the branch' } }])
+      expect(inboxNoticeReplyParams.safeParse(at.acts()[0]!.params).success).toBe(true)
+      expect(document.querySelector('[data-notice-said]')?.textContent).toBe('Sent to Claude Code.')
+      expect(screen.queryByRole('textbox')).toBeNull()
+    },
+    async 'I reply again'() {
+      await press('Reply')
+    },
+    'the reply starts blank'() {
+      expect((screen.getByRole('textbox', { name: 'Reply to Claude Code' }) as HTMLTextAreaElement).value).toBe('')
+    },
+    async 'I open a Claude notice'() {
+      at = show(boardOf({ notices: [notice({ id: 4 })] }))
+      await row('notice 4')
+    },
+    async 'I turn Claude notices off and the board updates'() {
+      await press('Turn off notices from Claude Code')
+      expect(at.acts()).toEqual([{ method: 'inbox.noticeUse', params: { module: 'kehikot.claude', use: false } }])
+      await at.changed({ board: boardOf({ notices: [notice({ id: 4 })], off: [{ id: 'kehikot.claude', name: 'Claude Code' }] }) })
+    },
+    'the notice explains that sessions no longer hear it'() {
+      expect(screen.queryByRole('button', { name: 'Turn off notices from Claude Code' })).toBeNull()
+      expect(document.querySelector('[data-body]')?.textContent).toContain('no session is told this one')
+    },
+    async 'I turn Claude notices back on'() {
+      await press('turn notices from Claude Code on again')
+    },
+    'the host receives the restore request'() {
+      expect(at.acts().at(-1)).toEqual({ method: 'inbox.noticeUse', params: { module: 'kehikot.claude', use: true } })
+      for (const { params } of at.acts()) expect(inboxNoticeUseParams.safeParse(params).success).toBe(true)
+    },
+    async 'I start an empty notice'() {
+      at = show(boardOf())
+      await section()
+      await press('Write one')
+      post = () => screen.getByRole('button', { name: 'Post' }) as HTMLButtonElement
+      expect(post().disabled).toBe(true)
+    },
+    async 'I describe a freeze outside the project'() {
+      const text = screen.getByRole('textbox', { name: 'What the notice says' })
+      fireEvent.change(text, { target: { value: 'main is\nfrozen' } })
+      await press('Say what it is about (optional)')
+      fireEvent.change(screen.getByRole('textbox', { name: 'Files' }), { target: { value: '/etc' } })
+    },
+    'the file warning prevents posting'() {
+      expect(post().disabled).toBe(true)
+      expect(screen.getByRole('alert').textContent).toStartWith('Files: ')
+    },
+    'I choose project sources and keep the notice'() {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Files' }), { target: { value: 'src/**' } })
+      fireEvent.change(screen.getByRole('combobox', { name: 'How long it stands' }), { target: { value: 'kept' } })
+    },
+    'the preview describes the files and duration without posting'() {
+      const told = document.querySelector('[data-notice-preview]') as HTMLElement
+      expect(told.querySelector('[data-notice-text]')?.textContent).toBe('main is frozen')
+      expect(told.textContent).toContain('File: src/**')
+      expect(told.textContent).toContain('Stands until you end it.')
+      fireEvent.submit(document.querySelector('[data-notice-form]')!)
+      expect(at.acts()).toEqual([])
+    },
+    async 'I press Post'() {
+      await act(async () => void fireEvent.click(post()))
+    },
+    async 'the board gets one permanent notice and the next form starts empty'() {
+      expect(at.acts()).toEqual([{ method: 'inbox.noticeWrite', params: { text: 'main is frozen', about: { paths: ['src/**'] }, permanent: true } }])
+      expect(inboxNoticeWriteParams.safeParse(at.acts()[0]!.params).success).toBe(true)
+      expect(document.querySelector('[data-notice-form]')).toBeNull()
+      await press('Write one')
+      expect((screen.getByRole('textbox', { name: 'What the notice says' }) as HTMLTextAreaElement).value).toBe('')
+    },
+  }
 })
