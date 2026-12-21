@@ -104,6 +104,7 @@ export interface RowAct {
 }
 
 export interface RowGo {
+  secondary?: Pick<RowGo, 'label' | 'title' | 'run'>
   label: string
   title: string
   offered: boolean
@@ -381,6 +382,11 @@ export function Body({
               {go.label}
             </Button>
           ) : null}
+          {go?.secondary && (
+            <Button type="button" size="sm" variant="outline" title={go.secondary.title} onClick={go.secondary.run} className="h-auto min-h-6 max-w-full px-2 text-[11px] whitespace-normal">
+              {go.secondary.label}
+            </Button>
+          )}
           {acts.map((one) => (
             <Button key={one.label} type="button" size="sm" variant="ghost" title={one.title} onClick={one.run} className="h-6 max-w-full truncate px-2 text-[11px]">
               {one.words}
@@ -449,6 +455,9 @@ export function ItemEditor(props: EditorProps) {
       {question && question.answered !== null ? (
         <p data-answered="" className="text-muted-foreground text-xs break-words whitespace-pre-wrap">
           Answered: {question.answered}
+          {question.delivery && <span role="status" className="block">
+            {question.delivery === 'pending' ? 'Answer saved. Waiting for an agent.' : 'Answer delivered to an agent.'}
+          </span>}
         </p>
       ) : (
         <>

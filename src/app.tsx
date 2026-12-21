@@ -15,6 +15,8 @@ import { NEXT_WORDS, footerItems, nextTitle } from '@/footer'
 import { headerItems, pressHeader } from '@/header'
 import {
   answerable,
+  actHere,
+  directAction,
   asksOf,
   countOf,
   questionsSaid,
@@ -132,7 +134,7 @@ const PAGE = 20
 
 export function Screen({
   host,
-  api,
+  api: source,
   filter: kept,
   onFilter = () => {},
   signal = null,
@@ -178,7 +180,7 @@ export function Screen({
   const [shownAt, setShownAt] = useState(0)
 
   const reread = useCallback(() => {
-    api.read().then(
+    source.read().then(
       (got) => {
         setRead(got)
         setTrouble(null)
@@ -188,7 +190,17 @@ export function Screen({
         else setTrouble(sentence(error))
       },
     )
-  }, [api])
+  }, [source])
+
+  // An answer can be saved before any conversation exists. Read its delivery state immediately.
+  const api = useMemo<InboxApi>(() => ({
+    ...source,
+    async answer(key, said, project) {
+      const result = await source.answer(key, said, project)
+      if (key.module === 'kehikko.decisions' && result.outcome === 'sent') reread()
+      return result
+    },
+  }), [source, reread])
 
   /* Read on the greeting, and again in another project. */
   useEffect(() => {
@@ -231,9 +243,9 @@ export function Screen({
 
   /** Go to an item: the host goes to its place. Called from a press, or for a host's `next`. */
   const open = useCallback(
-    (key: InboxKey, project?: number) => {
+    (key: InboxKey, project?: number, target?: 'action') => {
       setHighlight(keyOf(key, project))
-      void after(api.open({ module: key.module, id: key.id }, project), 'opened')
+      void after(api.open({ module: key.module, id: key.id }, project, target), 'opened')
     },
     [api, after],
   )
@@ -252,14 +264,21 @@ export function Screen({
   const tally = useMemo(() => (arranged ? { ...tallyOf(arranged), ...(notices ? { notices } : {}) } : null), [arranged, notices])
   const next = useMemo(() => (arranged ? nextUp(arranged, last) : null), [arranged, last])
   const mine = host.project ?? null
-  const nextSaid = next ? (goingOf(next.item, next.project, mine)?.label ?? next.item.label) : null
+  const nextSaid = !next ? null : actHere(next.item)
+    ? next.item.question?.text ?? next.item.label
+    : goingOf(next.item, next.project, mine)?.label ?? next.item.label
   /* What the list says now, for a press that arrives between two draws. */
   const listNow = useRef({ arranged, next, where: filter.where })
   listNow.current = { arranged, next, where: filter.where }
 
   const goTo = useCallback(
-    ({ item, project }: { item: InboxKey; project?: { id: number } }) => {
+    ({ item, project }: { item: InboxKey & Partial<InboxItem>; project?: { id: number } }) => {
       setLast({ module: item.module, id: item.id, ...(project ? { project: project.id } : {}) })
+      // Next may be a host signal. Only the explicit action button can open an external destination.
+      if (actHere(item)) {
+        setHighlight(keyOf(item, project?.id))
+        return
+      }
       open(item, project?.id)
     },
     [open],
@@ -270,7 +289,7 @@ export function Screen({
     (key: InboxNextKey | null) => {
       if (key) {
         /* One not in what was read yet is still opened, in the project the host named. */
-        goTo((readNow.current && findItem(readNow.current, key)) ?? { item: key, ...(key.project === undefined ? {} : { project: { id: key.project } }) })
+        goTo((readNow.current && findItem(readNow.current, key)) ?? { item: { module: key.module, id: key.id }, ...(key.project === undefined ? {} : { project: { id: key.project } }) })
         return
       }
       /* A host whose Next keeps to this project says null while another project's thing waits. That
@@ -437,12 +456,13 @@ function Small({
   names: SpaceNames
   /** How many notices stand: a count beside the line, and no more than that here. */
   notices: number
-  onOpen(key: InboxKey, project?: number): void
+  onOpen(key: InboxKey, project?: number, target?: 'action'): void
   after: After
 }) {
   const body = useId()
   const line = useRef<HTMLDivElement>(null)
   const [reading, setReading] = useState<string | null>(null)
+  useEffect(() => { if (highlight) setReading(highlight) }, [highlight])
   const held = reading && arranged ? ([...arranged.needs, ...arranged.working, ...arranged.finished, ...arranged.project].find((one) => keyOf(one.item, one.project?.id) === reading) ?? null) : null
   const top = held ?? first
   const open = held !== null
@@ -525,8 +545,16 @@ function Small({
 /* ---- what a row and the one line draw of an item, the same ---- */
 
 /** The way to an item's place, as the page offers it: never anything but a button's press. */
-const goOf = ({ item, project }: Shown, mine: string | null, onOpen: (key: InboxKey, project?: number) => void): RowGo | undefined => {
+const goOf = ({ item, project }: Shown, mine: string | null, onOpen: (key: InboxKey, project?: number, target?: 'action') => void): RowGo | undefined => {
   const going = goingOf(item, project, mine)
+  const label = directAction(item)
+  if (label) return {
+    label, offered: true, title: label + ' without completing the request',
+    run: () => onOpen(item, project?.id, 'action'),
+    secondary: going && item.place?.space && !item.adoptable
+      ? { ...going, run: () => onOpen(item, project?.id) }
+      : undefined,
+  }
   /* An offer, or a module's question: going there is what the item is for, so a primary button on the line. */
   return going ? { ...going, offered: item.go !== undefined || asksOf(item) !== null, run: () => onOpen(item, project?.id) } : undefined
 }
@@ -701,7 +729,7 @@ function List({
   /** The open project's notice board, and the names of its spaces. */
   board: Board
   names: SpaceNames
-  onOpen(key: InboxKey, project?: number): void
+  onOpen(key: InboxKey, project?: number, target?: 'action'): void
   after: After
   setSaid(said: string | null): void
 }) {

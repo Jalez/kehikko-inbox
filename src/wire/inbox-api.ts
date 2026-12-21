@@ -32,7 +32,6 @@ import {
   type InboxAdoptWithResult,
   type InboxActResult,
   type InboxAnswerResult,
-  type InboxItem,
   type InboxKey,
   type InboxLogResult,
   type InboxLogRow,
@@ -82,7 +81,7 @@ export interface InboxApi {
   act(params: ActParams): Promise<InboxActResult>
   say(to: AgentSessionRef, body: string, project?: number): Promise<InboxAnswerResult>
   answer(key: InboxKey, said: { choice: string } | { answer: string }, project?: number): Promise<InboxAnswerResult>
-  open(key: InboxKey, project?: number): Promise<InboxOpenResult>
+  open(key: InboxKey, project?: number, target?: 'action'): Promise<InboxOpenResult>
   use(module: string, use: boolean): Promise<InboxUseResult>
   /** 2.88.0. What to offer for adopting an item no epic names: a read, no press needed. */
   adoption(key: InboxKey, project?: number): Promise<InboxAdoptionResult>
@@ -167,11 +166,11 @@ export function readInbox(data: unknown, skip: Skip = defaultSkip): InboxReadRes
   const { rev, items, next, elsewhere, earlier, muted } = envelope.data
   return {
     rev,
-    items: byName(each(items, inboxItemSchema, 'item', skip) as InboxItem[]),
+    items: byName(each(items, inboxItemSchema, 'item', skip)),
     next,
     elsewhere: each(elsewhere, projectEnvelope, 'project', skip).map(({ project, items: theirs }) => ({
       project,
-      items: byName(each(theirs, inboxItemSchema, `item of ${project.name.slice(0, 60)}`, skip) as InboxItem[]),
+      items: byName(each(theirs, inboxItemSchema, `item of ${project.name.slice(0, 60)}`, skip)),
     })),
     earlier,
     muted: each(muted, mutedSchema, 'muted module', skip),
@@ -233,7 +232,7 @@ export function inboxApi(request: Request, skip: Skip = defaultSkip): InboxApi {
     act: (params) => ask('inbox.act', { ...params }, inboxActResult),
     say: (to, body, project) => ask('inbox.say', withProject({ to, body }, project), inboxSayResult),
     answer: (key, said, project) => ask('inbox.answer', withProject({ module: key.module, id: key.id, ...said }, project), inboxAnswerResult),
-    open: (key, project) => ask('inbox.open', withProject({ module: key.module, id: key.id }, project), inboxOpenResult),
+    open: (key, project, target) => ask('inbox.open', withProject({ module: key.module, id: key.id, ...(target ? { target } : {}) }, project), inboxOpenResult),
     use: (module, use) => ask('inbox.use', { module, use }, inboxUseResult),
     adoption: (key, project) => ask('inbox.adoption', withProject({ module: key.module, id: key.id }, project), inboxAdoptionResult),
     adopt: (key, epic, parts, project) => ask('inbox.adopt', withProject({ module: key.module, id: key.id, epic, parts: [...parts] }, project), inboxAdoptResult),
