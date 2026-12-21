@@ -1,3 +1,4 @@
+import { journey } from './journey.ts'
 import { readFileSync } from 'node:fs'
 import { defineSteps, runFeatures } from 'kehikot-module-protocol/testing/gherkin'
 import { afterEach, describe, expect, mock, test } from 'bun:test'
@@ -135,39 +136,9 @@ describe('the list', () => {
     expect(acts(asked)).toEqual([])
   })
 
-  test('This space shows its subtree only: not what is about the whole project, not other projects', async () => {
-    show(
-      readOf({ items: [item({ id: 'p', project: true, label: 'Which epic?' }), item({ id: 'h', label: 'here', place: { space: [{ id: 'auth', name: 'Auth' }] } })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }] }),
-      {},
-      { host: { context: { scope: 'epic', space: AUTH_SPACE } as unknown as Host['context'] } },
-    )
-    await screen.findByText('here')
-    expect(screen.queryByText('Which epic?')).toBeNull()
-    expect(screen.queryByText('over there')).toBeNull()
-    expect(screen.getByText('1 needs you in other projects')).toBeTruthy()
-  })
 })
 
 describe('acts are the person’s presses, with the right params', () => {
-  test('going there is a button in the opened row, which says where; another project’s says which project', async () => {
-    const { asked } = show(readOf({ items: [item({ id: 'a', label: 'here one' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'there one' })] }] }))
-    fireEvent.click(await screen.findByText('here one'))
-    fireEvent.click(bodyNow().getByRole('button', { name: GO }))
-    fireEvent.click(screen.getByText('there one'))
-    fireEvent.click(bodyNow().getByRole('button', { name: `${GO} in Other` }))
-    await waitFor(() => expect(acts(asked)).toHaveLength(2))
-    expect(acts(asked)).toEqual([
-      { method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } },
-      { method: 'inbox.open', params: { module: 'kehikot.claude', id: 'o', project: 7 } },
-    ])
-  })
-
-  test('dismiss, and no dismiss on a working row', async () => {
-    const { asked } = show(readOf({ items: [item({ id: 'a', label: 'ask' }), item({ id: 'w', state: 'working', label: 'busy' })] }))
-    fireEvent.click(await screen.findByRole('button', { name: 'dismiss ask' }))
-    expect(screen.queryByRole('button', { name: 'dismiss busy' })).toBeNull()
-    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.act', params: { do: 'dismiss', keys: [{ module: 'kehikot.claude', id: 'a' }] } }]))
-  })
 
   test('the host’s own question: whole, its choices and a reply; answered says so', async () => {
     const { asked } = show(
@@ -272,26 +243,6 @@ describe('acts are the person’s presses, with the right params', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Not sent: The session is gone.')
   })
 
-  test('stop showing a module, and show it again', async () => {
-    const { asked } = show(readOf({ items: [item({ id: 'a', by: 'Claude', mutable: true }), item({ id: 'h', module: 'kehikko', by: 'Kehikot' })], muted: [{ id: 'kehikot.codex', name: 'Codex' }] }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop showing Claude here' }))
-    expect(screen.queryByRole('button', { name: 'Stop showing Kehikot here' })).toBeNull()
-    fireEvent.click(screen.getByText('1 module muted'))
-    fireEvent.click(await screen.findByRole('button', { name: 'show Codex in the Inbox again' }))
-    await waitFor(() =>
-      expect(acts(asked)).toEqual([
-        { method: 'inbox.use', params: { module: 'kehikot.claude', use: false } },
-        { method: 'inbox.use', params: { module: 'kehikot.codex', use: true } },
-      ]),
-    )
-  })
-
-  test('mark finished as seen, in the kehikko the filter shows', async () => {
-    const { asked } = show(readOf({ items: [item({ id: 'd', state: 'done', place: { space: [{ id: 'auth', name: 'Auth' }] } })] }), {}, { host: { context: { scope: 'epic', space: AUTH_SPACE } as unknown as Host['context'] } })
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark finished as seen' }))
-    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.act', params: { do: 'seen-all', scope: 'here' } }]))
-  })
-
   test('with other projects’ finished listed, marking them as seen is this project’s, says so, and stays in it', async () => {
     const elsewhere = [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', state: 'done' })] }]
     const { asked } = show(readOf({ items: [item({ id: 'd', state: 'done' })], elsewhere }))
@@ -321,34 +272,9 @@ describe('acts are the person’s presses, with the right params', () => {
     )
   })
 
-  test('Earlier: collapsed, read when opened, a row forgotten, and what is shown forgotten', async () => {
-    const { asked } = show(readOf({ earlier: 2 }), {
-      'inbox.log': () => ({ rows: [{ key: 'k1', module: 'kehikot.claude', id: 'old', by: 'Claude', label: 'old thing', what: 'finished', where: 'Wide', at: 1_000 }], more: false, total: 1 }),
-    })
-    const trigger = await screen.findByRole('button', { name: /Earlier in this project/ })
-    expect(asked.some((one) => one.method === 'inbox.log')).toBe(false)
-    fireEvent.click(trigger)
-    fireEvent.click(await screen.findByRole('button', { name: 'forget old thing' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Forget what is shown from this project' }))
-    expect(asked.find((one) => one.method === 'inbox.log')?.params).toEqual({ scope: 'everywhere', offset: 0, limit: 20 })
-    await waitFor(() =>
-      expect(acts(asked)).toEqual([
-        { method: 'inbox.act', params: { do: 'forget', keys: [{ module: 'kehikot.claude', id: 'old' }], scope: 'everywhere' } },
-        { method: 'inbox.act', params: { do: 'forget', scope: 'everywhere' } },
-      ]),
-    )
-  })
 })
 
 describe('Next', () => {
-  test('the host’s next: go to it at once, and highlight its row', async () => {
-    const read = readOf({ items: [item({ id: 'a', label: 'first' }), item({ id: 'b', label: 'second' })], next: { module: 'kehikot.claude', id: 'b' } })
-    const shown = show(read)
-    await screen.findByText('second')
-    act(() => shown.rerender({ kind: 'next', next: { module: 'kehikot.claude', id: 'b' }, n: 1 }))
-    await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'b' } }]))
-    expect(document.querySelector('[data-highlighted]')?.textContent).toContain('second')
-  })
 
   test('next: null says nothing needs you, and opens nothing', async () => {
     const shown = show(readOf({ items: [item({ id: 'w', state: 'working' })] }))
@@ -422,32 +348,6 @@ describe('Next', () => {
     fireEvent.click(within(foot).getByRole('button', { name: 'Go to next' }))
     await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
     expect(shown.footers).toEqual([])
-  })
-})
-
-describe('a small container', () => {
-  test('one line: the count and the top item; a press reads it, going there is its own button', async () => {
-    const { asked } = show(readOf({ items: [item({ id: 'a', label: 'pick a branch', by: 'Claude' }), item({ id: 'w', state: 'working', label: 'tests' })] }), {}, { box: { height: 56 } })
-    const line = await waitFor(() => {
-      const found = document.querySelector('[data-small-line]')
-      if (!found) throw new Error('not yet')
-      return found as HTMLElement
-    })
-    expect(line.textContent).toContain('1 needs you · 1 working')
-    expect(line.textContent).toContain('Claude · needs you')
-    expect(line.textContent).toContain('pick a branch')
-    expect(screen.queryByRole('region', { name: 'working' })).toBeNull()
-    const press = within(line).getByRole('button')
-    expect(press.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(press)
-    expect(press.getAttribute('aria-expanded')).toBe('true')
-    expect(document.getElementById(press.getAttribute('aria-controls')!)).toBe(document.querySelector('[data-body]') as HTMLElement)
-    expect(acts(asked)).toEqual([])
-    fireEvent.click(press)
-    expect(document.querySelector('[data-body]')).toBeNull()
-    fireEvent.click(press)
-    fireEvent.click(bodyNow().getByRole('button', { name: GO }))
-    await waitFor(() => expect(acts(asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
   })
 })
 
@@ -1100,4 +1000,180 @@ test('an unaddressed system decision offers only its own existing actions', asyn
   await expand('Review')
   expect(screen.queryByText('Send')).toBeNull()
   expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+journey('activity', () => {
+  let shown: ReturnType<typeof show>
+  let trigger: HTMLElement
+  let press: HTMLElement
+  return {
+    'I open Auth with local and unrelated items'() {
+      show(
+        readOf({ items: [item({ id: 'p', project: true, label: 'Which epic?' }), item({ id: 'h', label: 'here', place: { space: [{ id: 'auth', name: 'Auth' }] } })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'over there' })] }] }),
+        {},
+        { host: { context: { scope: 'epic', space: AUTH_SPACE } as unknown as Host['context'] } },
+      )
+    },
+    async 'I see local work and a count for other projects'() {
+      await screen.findByText('here')
+      expect(screen.queryByText('Which epic?')).toBeNull()
+      expect(screen.queryByText('over there')).toBeNull()
+      expect(screen.getByText('1 needs you in other projects')).toBeTruthy()
+    },
+    'I have a request here and one elsewhere'() {
+      shown = show(readOf({ items: [item({ id: 'a', label: 'here one' })], elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'o', label: 'there one' })] }] }))
+    },
+    async 'I open the local destination'() {
+      fireEvent.click(await screen.findByText('here one'))
+      fireEvent.click(bodyNow().getByRole('button', { name: GO }))
+    },
+    'I go to the other project from its row'() {
+      fireEvent.click(screen.getByText('there one'))
+      fireEvent.click(bodyNow().getByRole('button', { name: `${GO} in Other` }))
+    },
+    async 'only the second request names the other project'() {
+      await waitFor(() => expect(acts(shown.asked)).toHaveLength(2))
+      expect(acts(shown.asked)).toEqual([
+        { method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } },
+        { method: 'inbox.open', params: { module: 'kehikot.claude', id: 'o', project: 7 } },
+      ])
+    },
+    'a request beside a running task'() {
+      shown = show(readOf({ items: [item({ id: 'a', label: 'ask' }), item({ id: 'w', state: 'working', label: 'busy' })] }))
+    },
+    async 'I dismiss the request'() {
+      fireEvent.click(await screen.findByRole('button', { name: 'dismiss ask' }))
+    },
+    async 'only the request is dismissible and dismissed'() {
+      expect(screen.queryByRole('button', { name: 'dismiss busy' })).toBeNull()
+      await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.act', params: { do: 'dismiss', keys: [{ module: 'kehikot.claude', id: 'a' }] } }]))
+    },
+    'Claude is visible and Codex is muted'() {
+      shown = show(readOf({ items: [item({ id: 'a', by: 'Claude', mutable: true }), item({ id: 'h', module: 'kehikko', by: 'Kehikot' })], muted: [{ id: 'kehikot.codex', name: 'Codex' }] }))
+    },
+    async 'I mute Claude and restore Codex'() {
+      fireEvent.click(await screen.findByRole('button', { name: 'Stop showing Claude here' }))
+      expect(screen.queryByRole('button', { name: 'Stop showing Kehikot here' })).toBeNull()
+      fireEvent.click(screen.getByText('1 module muted'))
+      fireEvent.click(await screen.findByRole('button', { name: 'show Codex in the Inbox again' }))
+    },
+    async 'the host gets both preferences in order'() {
+      await waitFor(() =>
+        expect(acts(shown.asked)).toEqual([
+          { method: 'inbox.use', params: { module: 'kehikot.claude', use: false } },
+          { method: 'inbox.use', params: { module: 'kehikot.codex', use: true } },
+        ]),
+      )
+    },
+    'finished work in Auth'() {
+      shown = show(readOf({ items: [item({ id: 'd', state: 'done', place: { space: [{ id: 'auth', name: 'Auth' }] } })] }), {}, { host: { context: { scope: 'epic', space: AUTH_SPACE } as unknown as Host['context'] } })
+    },
+    async 'I mark finished work as seen'() {
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark finished as seen' }))
+    },
+    async 'the request is limited to this space'() {
+      await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.act', params: { do: 'seen-all', scope: 'here' } }]))
+    },
+    async 'I have earlier activity'() {
+      shown = show(readOf({ earlier: 2 }), {
+        'inbox.log': () => ({ rows: [{ key: 'k1', module: 'kehikot.claude', id: 'old', by: 'Claude', label: 'old thing', what: 'finished', where: 'Wide', at: 1_000 }], more: false, total: 1 }),
+      })
+      trigger = await screen.findByRole('button', { name: /Earlier in this project/ })
+    },
+    'history has not been loaded yet'() {
+      expect(shown.asked.some((one) => one.method === 'inbox.log')).toBe(false)
+    },
+    async 'I open Earlier and forget a row and the displayed history'() {
+      fireEvent.click(trigger)
+      fireEvent.click(await screen.findByRole('button', { name: 'forget old thing' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Forget what is shown from this project' }))
+    },
+    async 'the first page and both forget requests use the displayed scope'() {
+      expect(shown.asked.find((one) => one.method === 'inbox.log')?.params).toEqual({ scope: 'everywhere', offset: 0, limit: 20 })
+      await waitFor(() =>
+        expect(acts(shown.asked)).toEqual([
+          { method: 'inbox.act', params: { do: 'forget', keys: [{ module: 'kehikot.claude', id: 'old' }], scope: 'everywhere' } },
+          { method: 'inbox.act', params: { do: 'forget', scope: 'everywhere' } },
+        ]),
+      )
+    },
+    async 'the second request is next'() {
+      const read = readOf({ items: [item({ id: 'a', label: 'first' }), item({ id: 'b', label: 'second' })], next: { module: 'kehikot.claude', id: 'b' } })
+      shown = show(read)
+      await screen.findByText('second')
+    },
+    'I invoke Next'() {
+      act(() => shown.rerender({ kind: 'next', next: { module: 'kehikot.claude', id: 'b' }, n: 1 }))
+    },
+    async 'the second request opens and is highlighted'() {
+      await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'b' } }]))
+      expect(document.querySelector('[data-highlighted]')?.textContent).toContain('second')
+    },
+    async 'a compact Inbox showing a question and a running task'() {
+      shown = show(readOf({ items: [item({ id: 'a', label: 'pick a branch', by: 'Claude' }), item({ id: 'w', state: 'working', label: 'tests' })] }), {}, { box: { height: 56 } })
+      const line = await waitFor(() => {
+        const found = document.querySelector('[data-small-line]')
+        if (!found) throw new Error('not yet')
+        return found as HTMLElement
+      })
+      expect(line.textContent).toContain('1 needs you · 1 working')
+      expect(line.textContent).toContain('Claude · needs you')
+      expect(line.textContent).toContain('pick a branch')
+      expect(screen.queryByRole('region', { name: 'working' })).toBeNull()
+      press = within(line).getByRole('button')
+      expect(press.getAttribute('aria-expanded')).toBe('false')
+    },
+    'I expand the top item'() {
+      fireEvent.click(press)
+    },
+    'I can read it without opening its destination'() {
+      expect(press.getAttribute('aria-expanded')).toBe('true')
+      expect(document.getElementById(press.getAttribute('aria-controls')!)).toBe(document.querySelector('[data-body]') as HTMLElement)
+      expect(acts(shown.asked)).toEqual([])
+    },
+    'I collapse and reopen it and press Go'() {
+      fireEvent.click(press)
+      expect(document.querySelector('[data-body]')).toBeNull()
+      fireEvent.click(press)
+      fireEvent.click(bodyNow().getByRole('button', { name: GO }))
+    },
+    async 'the host opens the question'() {
+      await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
+    },
+  }
+})
+
+journey('attention', () => {
+  let shown: ReturnType<typeof show>
+  return {
+    'an unanswered prompt from a stopped module'() {
+      shown = show(readOf({ items: [item({ id: 'a', label: 'pick', quiet: true, asks: { text: 'Proceed?', count: 1 } })] }))
+    },
+    async 'I read the prompt'() {
+      await expand('pick')
+    },
+    'I see a freshness warning and no answer editor'() {
+      expect(document.querySelector('[data-fresh]')?.textContent).toBe('not running, may be out of date')
+      expect(screen.queryByLabelText('Your answer')).toBeNull()
+      expect(acts(shown.asked)).toEqual([])
+    },
+    'an offer and another finished item'() {
+      shown = show(readOf({ items: [item({ id: 'a', state: 'done', go: {}, label: 'Show test' }), item({ id: 'b', state: 'done', label: 'Done' })] }))
+    },
+    async 'I press Take me there'() {
+      fireEvent.click(await screen.findByRole('button', { name: 'Take me there' }))
+    },
+    async 'only the offer opens'() {
+      await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.open', params: { module: 'kehikot.claude', id: 'a' } }]))
+    },
+    'a finished job and a new request'() {
+      shown = show(readOf({ items: [item({ id: 'd', state: 'done', label: 'built' }), item({ id: 'a', label: 'ask me' })] }))
+    },
+    async 'I unfold Finished'() {
+      fireEvent.click(await screen.findByRole('button', { name: '1 finished' }))
+    },
+    async 'only the finished job is marked seen'() {
+      await waitFor(() => expect(acts(shown.asked)).toEqual([{ method: 'inbox.act', params: { do: 'seen', keys: [{ module: 'kehikot.claude', id: 'd' }] } }]))
+    },
+  }
 })

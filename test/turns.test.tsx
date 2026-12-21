@@ -1,3 +1,4 @@
+import { journey } from './journey.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
@@ -277,4 +278,25 @@ describe('the rules, pure', () => {
     )
     expect(rows.map((one) => [one.by, one.label])).toEqual([['You', 'mine']])
   })
+})
+
+journey('today', () => {
+  let today: HTMLElement
+  let host: ReturnType<typeof show>
+  return {
+    async 'a log with entries from today and yesterday'() {
+      host = show({ extra: { 'inbox.log': () => ({ rows: [logRow({ key: 'a', label: 'build passed' }), logRow({ key: 'b', label: 'old run', at: startOfDay(NOW) - 1 })], more: false, total: 2 }) } })
+      today = await region('today')
+    },
+    'the folded section reads no step records'() {
+      expect(host.asked.some(a => a.method === 'record.read')).toBe(false)
+    },
+    'I open Today'() {
+      fireEvent.click(within(today).getByRole('button', { name: /Today/ }))
+    },
+    async 'only the current day appears and records start at midnight'() {
+      await waitFor(() => expect(labels(today)).toEqual(['build passed']))
+      expect(host.asked.find(a => a.method === 'record.read')?.params.since).toBe(iso(startOfDay(NOW)))
+    },
+  }
 })

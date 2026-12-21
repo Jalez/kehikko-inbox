@@ -1,3 +1,4 @@
+import { journey } from './journey.ts'
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
@@ -78,14 +79,24 @@ describe('several waiting', () => {
   })
 })
 
-describe('what was done', () => {
-  test('an adopted item says so with Undo, which asks the host once', async () => {
-    const adopted = item({ id: 'x', module: 'kehikko.trackers', by: 'Tracker', after: { said: 'Added to Auth · its Claude Code conversation came along', undo: true } })
-    const asked = show(readOf({ items: [adopted] }), { 'inbox.undo': () => ({ outcome: 'done', changed: 1, why: '' }) })
-    await expand(adopted.label)
-    expect(await screen.findByText('Added to Auth · its Claude Code conversation came along')).toBeTruthy()
-    expect(document.querySelectorAll('[data-adopt-skill]')).toHaveLength(0)
-    fireEvent.click(document.querySelector('[data-undo]')!)
-    await waitFor(() => expect(asked.filter((one) => one.method === 'inbox.undo').map((one) => one.params)).toEqual([{ module: 'kehikko.trackers', id: 'x' }]))
-  })
+
+journey('tracker', () => {
+  let asked: ReturnType<typeof show>
+  return {
+    async 'I open a newly placed tracker item'() {
+      const adopted = item({ id: 'x', module: 'kehikko.trackers', by: 'Tracker', after: { said: 'Added to Auth · its Claude Code conversation came along', undo: true } })
+      asked = show(readOf({ items: [adopted] }), { 'inbox.undo': () => ({ outcome: 'done', changed: 1, why: '' }) })
+      await expand(adopted.label)
+    },
+    async 'I see its destination instead of adoption instructions'() {
+      expect(await screen.findByText('Added to Auth · its Claude Code conversation came along')).toBeTruthy()
+      expect(document.querySelectorAll('[data-adopt-skill]')).toHaveLength(0)
+    },
+    'I undo the placement'() {
+      fireEvent.click(document.querySelector('[data-undo]')!)
+    },
+    async 'the host receives one request for that tracker item'() {
+      await waitFor(() => expect(asked.filter((one) => one.method === 'inbox.undo').map((one) => one.params)).toEqual([{ module: 'kehikko.trackers', id: 'x' }]))
+    },
+  }
 })

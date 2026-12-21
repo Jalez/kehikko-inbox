@@ -1,3 +1,4 @@
+import { journey } from './journey.ts'
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
@@ -107,16 +108,6 @@ describe('dismissing', () => {
     expect(within(working.querySelector('h3') as HTMLElement).getByRole('button', { name: 'Dismiss all 1 in Working' })).toBeTruthy()
   })
 
-  test('another project’s is dismissed and taken back there', async () => {
-    const asked = show(() => readOf({ elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'z', label: 'theirs' }), item({ id: 'y', label: 'theirs too' })] }] }))
-    await screen.findByText('theirs')
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss all 2 in Needs you' }))
-    await waitFor(() => expect(undo()).not.toBeNull())
-    expect(asked('inbox.act')[0]).toMatchObject({ do: 'dismiss', project: 7 })
-    fireEvent.click(undo()!)
-    await waitFor(() => expect(asked('inbox.undo')[0]).toMatchObject({ project: 7 }))
-  })
-
   test('one row has its Undo too, even when nothing is left; it is said when the host did not', async () => {
     let items = [item({ id: 'a', label: 'first' })]
     const asked = show(() => readOf({ items }), { 'inbox.undo': () => ({ outcome: 'declined', changed: 0, why: 'There is nothing to take back.' }) })
@@ -146,4 +137,27 @@ describe('dismissing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'dismiss 2 from Claude' }))
     await waitFor(() => expect(asked('inbox.act')).toEqual([{ do: 'dismiss', keys: [key('a'), key('b')] }]))
   })
+})
+
+journey('dismiss', () => {
+  let asked: ReturnType<typeof show>
+  return {
+    async 'two requests from another project'() {
+      asked = show(() => readOf({ elsewhere: [{ project: { id: 7, name: 'Other' }, items: [item({ id: 'z', label: 'theirs' }), item({ id: 'y', label: 'theirs too' })] }] }))
+      await screen.findByText('theirs')
+    },
+    'I dismiss the section'() {
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss all 2 in Needs you' }))
+    },
+    async 'that project receives the dismissal and Undo appears'() {
+      await waitFor(() => expect(undo()).not.toBeNull())
+      expect(asked('inbox.act')[0]).toMatchObject({ do: 'dismiss', project: 7 })
+    },
+    'I undo the dismissal'() {
+      fireEvent.click(undo()!)
+    },
+    async 'the same project gets the undo request'() {
+      await waitFor(() => expect(asked('inbox.undo')[0]).toMatchObject({ project: 7 }))
+    },
+  }
 })
