@@ -1,3 +1,4 @@
+@UC-INBOX-005
 Feature: Keep a proposal in another project
 
   Scenario: Read the board only when opening its proposal

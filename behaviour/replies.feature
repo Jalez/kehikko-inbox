@@ -1,3 +1,4 @@
+@UC-INBOX-006
 Feature: Answering a conversation from the Inbox
   Scenario: Press a suggestion in a narrow Inbox
     Given I open a question in a narrow Inbox

@@ -1,3 +1,4 @@
+@UC-INBOX-003
 Feature: Undo a section dismissal
 
   Scenario: Undo in the original project

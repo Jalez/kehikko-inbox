@@ -1,5 +1,4 @@
-import { journey } from './journey.ts'
-import { readFileSync } from 'node:fs'
+import { journey, journeyFeature } from './journey.ts'
 import { defineSteps, runFeatures } from 'kehikot-module-protocol/testing/gherkin'
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -814,7 +813,7 @@ const clickButton = (name: string) => fireEvent.click(screen.getByRole('button',
 const typeInto = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
 
 runFeatures({
-  features: [{ file: 'replies.feature', text: readFileSync(import.meta.dir + '/../behaviour/replies.feature', 'utf8') }],
+  ...journeyFeature('replies'),
   runner: { describe, test },
   world: replies,
   steps: defineSteps<Awaited<ReturnType<typeof replies>>>(step => {

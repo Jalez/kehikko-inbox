@@ -1,3 +1,4 @@
+@UC-INBOX-002
 Feature: Choose what needs attention
 
   Scenario: Check a quiet module before acting

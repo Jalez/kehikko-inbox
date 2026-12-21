@@ -1,3 +1,4 @@
+@UC-INBOX-007
 Feature: Catch up on work today
 
   Scenario: Read the daily log on demand

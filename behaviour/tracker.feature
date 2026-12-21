@@ -1,3 +1,4 @@
+@UC-INBOX-008
 Feature: Undo tracker adoption
 
   Scenario: Reverse a tracker placement
